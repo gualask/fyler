@@ -1,7 +1,7 @@
 use super::ImageEmbeddingOptions;
 
 use crate::shared::raster_compression::{
-    CompressionPreset, SourceImageDescriptor, SourceImageFormat, AUTOMATIC_LOSSY_QUALITY,
+    AUTOMATIC_LOSSY_QUALITY, CompressionPreset, SourceImageDescriptor, SourceImageFormat,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +71,7 @@ fn preserve_source_class_with_quality(
 
 #[cfg(test)]
 mod tests {
-    use super::{decide_image_embed, ImageEmbedDecision, PdfImageEncoding};
+    use super::{ImageEmbedDecision, PdfImageEncoding, decide_image_embed};
     use crate::shared::pdf::image_embedding::ImageEmbeddingOptions;
     use crate::shared::raster_compression::{
         CompressionPreset, SourceImageDescriptor, SourceImageFormat,

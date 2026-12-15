@@ -28,11 +28,12 @@ fn cleanup_preserves_referenced_zero_length_streams() {
     cleanup_document(&mut doc);
 
     assert!(doc.objects.contains_key(&contents_id));
-    assert!(doc
-        .objects
-        .get(&contents_id)
-        .and_then(|object| object.as_stream().ok())
-        .is_some_and(|stream| stream.content.is_empty()));
+    assert!(
+        doc.objects
+            .get(&contents_id)
+            .and_then(|object| object.as_stream().ok())
+            .is_some_and(|stream| stream.content.is_empty())
+    );
 }
 
 #[test]

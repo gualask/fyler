@@ -2,15 +2,15 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use rayon::prelude::*;
 use rayon::ThreadPoolBuilder;
+use rayon::prelude::*;
 
 mod planning;
 mod processing;
 
 pub(crate) use planning::source_raster_format;
-use planning::{plan_run, PlannedItem};
-use processing::{process_one, CompletedItem};
+use planning::{PlannedItem, plan_run};
+use processing::{CompletedItem, process_one};
 
 #[cfg(test)]
 use super::progress::NoopBatchProgress;

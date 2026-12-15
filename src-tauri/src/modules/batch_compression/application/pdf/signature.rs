@@ -40,7 +40,7 @@ fn dictionary_contains_signature(dictionary: &Dictionary) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use lopdf::{dictionary, Document, Object, StringFormat};
+    use lopdf::{Document, Object, StringFormat, dictionary};
 
     use super::contains_digital_signature;
 

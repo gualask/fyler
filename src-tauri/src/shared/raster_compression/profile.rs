@@ -46,7 +46,7 @@ pub(crate) fn resolve_page_profile(
 
 #[cfg(test)]
 mod tests {
-    use super::{resolve_page_profile, CompressionPreset};
+    use super::{CompressionPreset, resolve_page_profile};
 
     #[test]
     fn a_preset_decides_the_resolution_and_a_quality_asked_with_it_wins() {

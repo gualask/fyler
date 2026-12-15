@@ -9,7 +9,7 @@ use super::contracts::{
 use super::geometry::preview_layout;
 use super::pdf_export::compose_pdf;
 use super::ports::PageCompositionOutputWriter;
-use super::progress::{emit, ProgressSink};
+use super::progress::{ProgressSink, emit};
 use super::raster_export::compose_jpeg;
 
 fn source_error(file_id: &str, code: UserFacingErrorCode) -> anyhow::Error {

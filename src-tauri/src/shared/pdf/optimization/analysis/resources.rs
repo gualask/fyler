@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
 use lopdf::{
-    content::{Content, Operation},
     Dictionary, Document as PdfDoc, Object, ObjectId,
+    content::{Content, Operation},
 };
 
-use super::{transform::AffineTransform, MAX_CONTENT_STREAM_BYTES};
+use super::{MAX_CONTENT_STREAM_BYTES, transform::AffineTransform};
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct ResourceMap {

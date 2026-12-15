@@ -30,7 +30,7 @@ pub(crate) fn encode_jpeg(
 mod tests {
     use jpeg_decoder::Decoder;
 
-    use super::{encode_jpeg, JpegColor};
+    use super::{JpegColor, encode_jpeg};
 
     #[test]
     fn rgb_encoding_preserves_dimensions() -> anyhow::Result<()> {

@@ -6,11 +6,11 @@ use tauri_plugin_dialog::DialogExt;
 use crate::modules::sources::SourceRegistry;
 use crate::shared::error::{AppError, UserFacingError, UserFacingErrorCode};
 use crate::shared::filesystem::{AtomicOutputWriter, OutputPathAuthorizations};
-use crate::shared::operation_progress::{OperationProgressEnvelope, OPERATION_PROGRESS_EVENT};
+use crate::shared::operation_progress::{OPERATION_PROGRESS_EVENT, OperationProgressEnvelope};
 use crate::shared::pdf::image_embedding::{ImageExportPreviewLayout, QuarterTurn};
 
 use super::application::{
-    export_pdf, image_export_preview_layout, ImageFit, MergeRequest, MergeResult, ProgressSink,
+    ImageFit, MergeRequest, MergeResult, ProgressSink, export_pdf, image_export_preview_layout,
 };
 
 struct TauriProgressSink {

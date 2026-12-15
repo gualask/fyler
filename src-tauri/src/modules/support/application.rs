@@ -79,10 +79,12 @@ mod tests {
 
     #[test]
     fn support_issue_url_accepts_only_the_expected_github_endpoint() {
-        assert!(validated_support_issue_url(
-            "https://github.com/gualask/fyler/issues/new?title=Bug&body=Details"
-        )
-        .is_ok());
+        assert!(
+            validated_support_issue_url(
+                "https://github.com/gualask/fyler/issues/new?title=Bug&body=Details"
+            )
+            .is_ok()
+        );
 
         for url in [
             "http://github.com/gualask/fyler/issues/new",

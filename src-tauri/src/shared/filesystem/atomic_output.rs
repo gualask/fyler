@@ -97,7 +97,7 @@ mod tests {
     use std::io::Write;
     use std::path::Path;
 
-    use super::{write_atomically, write_through_sibling, ExistingDestination};
+    use super::{ExistingDestination, write_atomically, write_through_sibling};
 
     fn names_in(directory: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(directory)

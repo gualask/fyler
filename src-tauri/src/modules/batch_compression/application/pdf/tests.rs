@@ -1,14 +1,14 @@
 use lopdf::{
-    dictionary, Document, EncryptionState, EncryptionVersion, Object, Permissions, Stream,
+    Document, EncryptionState, EncryptionVersion, Object, Permissions, Stream, dictionary,
 };
 
 use super::{
-    compress_standalone_pdf, validate_source_byte_size, PdfSkipReason, StandalonePdfRequest,
-    StandalonePdfResult, MAX_PDF_SOURCE_BYTES,
+    MAX_PDF_SOURCE_BYTES, PdfSkipReason, StandalonePdfRequest, StandalonePdfResult,
+    compress_standalone_pdf, validate_source_byte_size,
 };
 use crate::shared::{
     pdf::preservation_tests::{feature_fixture, incremental_feature_bytes, non_image_objects},
-    raster_compression::{encode_jpeg, CompressionPreset, JpegColor},
+    raster_compression::{CompressionPreset, JpegColor, encode_jpeg},
 };
 
 fn request(bytes: &[u8]) -> StandalonePdfRequest<'_> {

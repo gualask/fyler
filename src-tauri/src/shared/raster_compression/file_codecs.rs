@@ -1,10 +1,10 @@
 use anyhow::{Context, Result};
 use image::{
+    ExtendedColorType, ImageEncoder,
     codecs::{
         bmp::BmpEncoder,
         png::{CompressionType, FilterType, PngEncoder},
     },
-    ExtendedColorType, ImageEncoder,
 };
 
 use super::{Raster, RasterColor};

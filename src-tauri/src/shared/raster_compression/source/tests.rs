@@ -1,7 +1,7 @@
 use super::{
-    source_format, source_image_dimensions, source_image_format, source_image_requires_orientation,
-    validate_image_dimensions, validate_source_byte_size, with_source_image, SourceImageFormat,
-    MAX_SOURCE_IMAGE_BYTES, MAX_WEBP_INPUT_BYTES,
+    MAX_SOURCE_IMAGE_BYTES, MAX_WEBP_INPUT_BYTES, SourceImageFormat, source_format,
+    source_image_dimensions, source_image_format, source_image_requires_orientation,
+    validate_image_dimensions, validate_source_byte_size, with_source_image,
 };
 use image::{GenericImageView, ImageFormat, RgbImage};
 use std::sync::atomic::{AtomicUsize, Ordering};

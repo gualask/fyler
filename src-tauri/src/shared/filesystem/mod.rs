@@ -4,6 +4,6 @@ mod atomic_output;
 mod output_authorization;
 
 pub(crate) use atomic_output::{
-    write_atomically, write_through_sibling, AtomicOutputWriter, ExistingDestination,
+    AtomicOutputWriter, ExistingDestination, write_atomically, write_through_sibling,
 };
 pub(crate) use output_authorization::OutputPathAuthorizations;

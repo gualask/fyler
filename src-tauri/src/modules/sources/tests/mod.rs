@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::application::{files_from_paths_with_progress, FilesFromPathsResult, SourceRegistry};
+use super::application::{FilesFromPathsResult, SourceRegistry, files_from_paths_with_progress};
 use super::infrastructure::DiskSourceMetadata;
 
 mod import;

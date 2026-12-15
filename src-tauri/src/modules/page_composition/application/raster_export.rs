@@ -1,8 +1,8 @@
-use image::{imageops::FilterType, RgbImage};
+use image::{RgbImage, imageops::FilterType};
 
 use crate::shared::raster_compression::{
-    encode_jpeg, flatten_to_white_rgb, resolve_page_profile, validate_raster_layout,
-    with_source_image, JpegColor, AUTOMATIC_LOSSY_QUALITY,
+    AUTOMATIC_LOSSY_QUALITY, JpegColor, encode_jpeg, flatten_to_white_rgb, resolve_page_profile,
+    validate_raster_layout, with_source_image,
 };
 
 use crate::shared::pdf::image_embedding::QuarterTurn;

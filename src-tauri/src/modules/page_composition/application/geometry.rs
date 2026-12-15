@@ -1,6 +1,6 @@
 use crate::modules::sources::{DocKind, SourceLookup};
 use crate::shared::error::{UserFacingError, UserFacingErrorCode};
-use crate::shared::pdf::image_embedding::{source_image_dimensions, QuarterTurn};
+use crate::shared::pdf::image_embedding::{QuarterTurn, source_image_dimensions};
 
 use super::contracts::{
     CompositionLayout, CompositionPreviewLayout, CompositionRegions, PreviewLayoutRequest,
@@ -158,7 +158,7 @@ pub(crate) fn preview_layout<R: SourceLookup>(
 
 #[cfg(test)]
 mod tests {
-    use super::{draw_rect, page_rect, region_rects, CompositionLayout, POINTS_PER_MM};
+    use super::{CompositionLayout, POINTS_PER_MM, draw_rect, page_rect, region_rects};
     use crate::shared::pdf::image_embedding::QuarterTurn;
 
     fn close(actual: f64, expected: f64) {

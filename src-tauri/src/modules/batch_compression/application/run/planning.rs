@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::modules::batch_compression::application::image::{
-    output_format, RasterFileFormat, StandaloneImageOutputMode, RASTER_SIGNATURE_BYTES,
+    RASTER_SIGNATURE_BYTES, RasterFileFormat, StandaloneImageOutputMode, output_format,
 };
 use crate::modules::batch_compression::application::pdf::PDF_EXTENSION;
 use crate::modules::batch_compression::application::session::RelevantSettings;

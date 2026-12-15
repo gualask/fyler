@@ -1,6 +1,6 @@
 use anyhow::Result;
 
-use super::{source_image_dimensions, ImageFit, QuarterTurn};
+use super::{ImageFit, QuarterTurn, source_image_dimensions};
 
 use super::rotate::rotated_dimensions;
 
@@ -102,7 +102,7 @@ pub fn image_export_preview_layout(
 
 #[cfg(test)]
 mod tests {
-    use super::{compute_image_export_layout, ImageFit};
+    use super::{ImageFit, compute_image_export_layout};
 
     #[test]
     fn contain_layout_uses_a4_and_centers_image() {

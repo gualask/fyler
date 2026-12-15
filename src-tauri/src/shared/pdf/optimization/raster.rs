@@ -1,7 +1,7 @@
 use anyhow::Result;
 use lopdf::Stream;
 
-use crate::shared::raster_compression::{decode_jpeg as decode_jpeg_bytes, Raster, RasterColor};
+use crate::shared::raster_compression::{Raster, RasterColor, decode_jpeg as decode_jpeg_bytes};
 
 use super::candidate::{ImageCandidate, SourceEncoding, SupportedColorSpace};
 

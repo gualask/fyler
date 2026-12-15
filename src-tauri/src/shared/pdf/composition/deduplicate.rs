@@ -123,11 +123,11 @@ pub(crate) fn deduplicate_large_image_streams(document: &mut PdfDoc) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use lopdf::{dictionary, Dictionary, Document as PdfDoc, Object, ObjectId, Stream};
+    use lopdf::{Dictionary, Document as PdfDoc, Object, ObjectId, Stream, dictionary};
 
     use crate::shared::pdf::image_embedding::QuarterTurn;
 
-    use super::{deduplicate_large_image_streams, MIN_IMAGE_STREAM_BYTES};
+    use super::{MIN_IMAGE_STREAM_BYTES, deduplicate_large_image_streams};
     use crate::shared::pdf::composition::PdfComposer;
 
     fn image_stream(content: Vec<u8>, color_space: &[u8]) -> Stream {
@@ -253,9 +253,11 @@ mod tests {
         ]);
 
         assert_eq!(deduplicate_large_image_streams(&mut document), 0);
-        assert!(image_ids
-            .iter()
-            .all(|object_id| document.objects.contains_key(object_id)));
+        assert!(
+            image_ids
+                .iter()
+                .all(|object_id| document.objects.contains_key(object_id))
+        );
     }
 
     #[test]
@@ -272,9 +274,11 @@ mod tests {
         ]);
 
         assert_eq!(deduplicate_large_image_streams(&mut document), 0);
-        assert!(image_ids
-            .iter()
-            .all(|object_id| document.objects.contains_key(object_id)));
+        assert!(
+            image_ids
+                .iter()
+                .all(|object_id| document.objects.contains_key(object_id))
+        );
     }
 
     #[test]
@@ -297,8 +301,10 @@ mod tests {
         }
 
         assert_eq!(deduplicate_large_image_streams(&mut document), 0);
-        assert!(image_ids
-            .iter()
-            .all(|object_id| document.objects.contains_key(object_id)));
+        assert!(
+            image_ids
+                .iter()
+                .all(|object_id| document.objects.contains_key(object_id))
+        );
     }
 }

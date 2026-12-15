@@ -3,8 +3,8 @@ use lopdf::{Document as PdfDoc, Object, ObjectId};
 
 use crate::shared::error::{UserFacingError, UserFacingErrorCode};
 use crate::shared::pdf::image_embedding::{
-    append_image_as_page, append_positioned_images_as_page, ImageEmbeddingOptions, ImageFit,
-    PositionedImage, QuarterTurn as ImageQuarterTurn,
+    ImageEmbeddingOptions, ImageFit, PositionedImage, QuarterTurn as ImageQuarterTurn,
+    append_image_as_page, append_positioned_images_as_page,
 };
 
 use super::object_copier::ObjectCopier;

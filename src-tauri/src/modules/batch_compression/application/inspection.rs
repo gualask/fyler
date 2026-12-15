@@ -2,7 +2,7 @@
 
 use super::contracts::PixelDimensions;
 use super::image::RasterFileFormat;
-use super::pdf::{inspected_page_count, MAX_PDF_SOURCE_BYTES, PDF_EXTENSION};
+use super::pdf::{MAX_PDF_SOURCE_BYTES, PDF_EXTENSION, inspected_page_count};
 use super::ports::BatchFileSystem;
 use super::run::source_raster_format;
 
@@ -74,7 +74,7 @@ pub(crate) fn selectable_extensions() -> Vec<&'static str> {
 mod tests {
     use std::path::Path;
 
-    use super::{requires_image_preview, selectable_extensions, RasterFileFormat};
+    use super::{RasterFileFormat, requires_image_preview, selectable_extensions};
 
     #[test]
     fn the_picker_offers_a_pdf_and_the_image_formats_a_run_takes() {

@@ -80,8 +80,8 @@ mod tests {
     use std::sync::Mutex;
 
     use super::{
-        load_settings, sanitize_accent, sanitize_final_document_layout, sanitize_locale,
-        save_settings, SettingsPersistence, StoredSettings,
+        SettingsPersistence, StoredSettings, load_settings, sanitize_accent,
+        sanitize_final_document_layout, sanitize_locale, save_settings,
     };
 
     #[derive(Default)]

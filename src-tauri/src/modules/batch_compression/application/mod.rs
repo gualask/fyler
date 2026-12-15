@@ -16,7 +16,7 @@ pub(crate) use contracts::{
 #[cfg(test)]
 pub(crate) use image::RasterFileFormat;
 pub(crate) use inspection::{
-    inspect_source, requires_image_preview, selectable_extensions, PickedBatchSource,
+    PickedBatchSource, inspect_source, requires_image_preview, selectable_extensions,
 };
 #[cfg(test)]
 pub(crate) use pdf::MAX_PDF_SOURCE_BYTES;

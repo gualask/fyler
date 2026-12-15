@@ -7,7 +7,7 @@ use lopdf::{
 };
 
 use super::super::application::{
-    discard_pending_sources, unlock_pdf_source, SourceLookup, SourceRegistry,
+    SourceLookup, SourceRegistry, discard_pending_sources, unlock_pdf_source,
 };
 use super::super::infrastructure::DiskSourceMetadata;
 use super::{files_from_paths, temp_path};
@@ -68,9 +68,11 @@ fn password_protected_pdfs_are_returned_for_password_resolution() -> anyhow::Res
     assert!(result.skipped.is_empty());
     assert_eq!(result.password_required.len(), 1);
     assert_eq!(result.password_required[0].original_path, encrypted_path);
-    assert!(result.password_required[0]
-        .name
-        .contains("protected-import"));
+    assert!(
+        result.password_required[0]
+            .name
+            .contains("protected-import")
+    );
     assert!(result.password_required[0].byte_size > 0);
 
     let _ = fs::remove_file(encrypted_pdf);

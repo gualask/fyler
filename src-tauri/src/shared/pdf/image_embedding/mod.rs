@@ -42,14 +42,14 @@ impl ImageEmbeddingOptions {
 }
 
 pub(crate) use crate::shared::raster_compression::{
-    source_image_dimensions, source_image_format, source_image_requires_orientation,
-    with_source_image, SourceImageFormat,
+    SourceImageFormat, source_image_dimensions, source_image_format,
+    source_image_requires_orientation, with_source_image,
 };
 pub(crate) use encode::prepare_pdf_image;
 pub(crate) use image_page::append_image_as_page;
-pub(crate) use layout::{image_export_preview_layout, ImageExportPreviewLayout};
+pub(crate) use layout::{ImageExportPreviewLayout, image_export_preview_layout};
 pub(crate) use policy::decide_image_embed;
-pub(crate) use positioned_page::{append_positioned_images_as_page, PdfRect, PositionedImage};
+pub(crate) use positioned_page::{PdfRect, PositionedImage, append_positioned_images_as_page};
 pub use quarter_turn::QuarterTurn;
 
 #[cfg(test)]

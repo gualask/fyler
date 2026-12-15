@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use jpeg_decoder::{Decoder, PixelFormat};
 
-use super::{Raster, RasterColor, MAX_RASTER_DECODE_BYTES};
+use super::{MAX_RASTER_DECODE_BYTES, Raster, RasterColor};
 
 /// Decodes JPEG bytes into the shared raster representation.
 pub(crate) fn decode_jpeg(
@@ -42,7 +42,7 @@ pub(crate) fn decode_jpeg(
 #[cfg(test)]
 mod tests {
     use super::decode_jpeg;
-    use crate::shared::raster_compression::{encode_jpeg, JpegColor, RasterColor};
+    use crate::shared::raster_compression::{JpegColor, RasterColor, encode_jpeg};
 
     #[test]
     fn decodes_into_the_requested_shared_raster_color() -> anyhow::Result<()> {

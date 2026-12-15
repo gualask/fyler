@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use lopdf::{content::Content, Document as PdfDoc, ObjectId};
+use lopdf::{Document as PdfDoc, ObjectId, content::Content};
 use rayon::prelude::*;
 
 mod resources;

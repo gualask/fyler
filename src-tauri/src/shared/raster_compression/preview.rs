@@ -7,13 +7,13 @@ use image::{DynamicImage, RgbImage, RgbaImage};
 use jpeg_decoder::{Decoder as JpegDecoder, PixelFormat};
 
 use super::source::{
-    exif_orientation, image_decode_guard, load_source_image_unlocked, read_webp_bytes,
-    source_image_format, validate_image_dimensions, validate_source_image_file_size,
-    webp_orientation, SourceImageFormat,
+    SourceImageFormat, exif_orientation, image_decode_guard, load_source_image_unlocked,
+    read_webp_bytes, source_image_format, validate_image_dimensions,
+    validate_source_image_file_size, webp_orientation,
 };
 use super::{
-    encode_jpeg, flatten_to_white_rgb, validate_raster_layout, JpegColor, Raster,
-    MAX_RASTER_DECODE_BYTES,
+    JpegColor, MAX_RASTER_DECODE_BYTES, Raster, encode_jpeg, flatten_to_white_rgb,
+    validate_raster_layout,
 };
 
 const IMAGE_PREVIEW_JPEG_QUALITY: u8 = 86;
@@ -202,7 +202,7 @@ mod tests {
         cmyk_to_rgb, decode_jpeg_at_native_scale, generate_image_preview, grayscale_to_rgb,
     };
     use crate::shared::raster_compression::{
-        encode_jpeg, source_image_dimensions, with_source_image, JpegColor,
+        JpegColor, encode_jpeg, source_image_dimensions, with_source_image,
     };
 
     const QUADRANT_COLORS: [[u8; 3]; 4] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];

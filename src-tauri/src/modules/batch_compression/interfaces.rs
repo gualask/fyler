@@ -3,16 +3,16 @@
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::modules::sources::ImportProgress;
 use crate::modules::sources::interfaces::{
     authorize_picked_files, authorized_drop_paths, emit_import_progress, emit_import_warning,
 };
-use crate::modules::sources::ImportProgress;
 use crate::shared::error::{AppError, UserFacingError, UserFacingErrorCode};
 
 use super::application::{
-    compress_batch_with_progress as compress_batch_use_case, inspect_source,
-    requires_image_preview, selectable_extensions, BatchCompressionRequest, BatchCompressionResult,
-    BatchCompressionSession, BatchFileResult, BatchProgressSink, PickedBatchSource,
+    BatchCompressionRequest, BatchCompressionResult, BatchCompressionSession, BatchFileResult,
+    BatchProgressSink, PickedBatchSource, compress_batch_with_progress as compress_batch_use_case,
+    inspect_source, requires_image_preview, selectable_extensions,
 };
 use super::infrastructure::{BatchDestinationAuthorizations, NativeBatchFileSystem};
 

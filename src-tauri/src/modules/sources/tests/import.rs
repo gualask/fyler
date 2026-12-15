@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use image::RgbImage;
 
 use super::super::application::{
-    files_from_paths_with_progress, DocKind, ImportProgress, SkippedFileReason, SourceRegistry,
+    DocKind, ImportProgress, SkippedFileReason, SourceRegistry, files_from_paths_with_progress,
 };
 use super::super::infrastructure::DiskSourceMetadata;
 use super::{files_from_paths, temp_path};

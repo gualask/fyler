@@ -2,11 +2,11 @@ use jpeg_decoder::PixelFormat;
 use lopdf::{Document as PdfDoc, ObjectId};
 use std::io::BufReader;
 
-use super::{append_image_xobject_as_page, resize_to_target_dpi, EmbeddedImageXObject};
+use super::{EmbeddedImageXObject, append_image_xobject_as_page, resize_to_target_dpi};
 use crate::shared::pdf::image_embedding::{
+    ImageEmbeddingOptions, ImageFit, QuarterTurn, SourceImageFormat,
     layout::compute_image_export_layout, rotate::rotated_dimensions, source_image_dimensions,
-    source_image_format, source_image_requires_orientation, ImageEmbeddingOptions, ImageFit,
-    QuarterTurn, SourceImageFormat,
+    source_image_format, source_image_requires_orientation,
 };
 
 struct JpegPassthroughInfo {

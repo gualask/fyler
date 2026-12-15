@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
+use super::OptimizationOptions;
 use super::analysis::ImageUsage;
 use super::candidate::{ImageCandidate, SourceEncoding};
-use super::OptimizationOptions;
 use crate::shared::raster_compression;
 use crate::shared::raster_compression::AUTOMATIC_LOSSY_QUALITY;
 
@@ -154,7 +154,7 @@ pub fn usages_for<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{choose_output_encoding, ImageCandidate, OptimizationOptions, OutputEncoding};
+    use super::{ImageCandidate, OptimizationOptions, OutputEncoding, choose_output_encoding};
     use crate::shared::pdf::optimization::candidate::{SourceEncoding, SupportedColorSpace};
 
     fn candidate() -> ImageCandidate {

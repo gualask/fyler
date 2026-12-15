@@ -1,6 +1,6 @@
 //! How far a batch run scales an image down, by preset.
 
-use crate::shared::raster_compression::{CompressionPreset, AUTOMATIC_LOSSY_QUALITY};
+use crate::shared::raster_compression::{AUTOMATIC_LOSSY_QUALITY, CompressionPreset};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ResolvedStandaloneProfile {
@@ -62,7 +62,7 @@ pub(crate) fn resolve_standalone_profile(
 
 #[cfg(test)]
 mod tests {
-    use super::{resolve_standalone_profile, CompressionPreset, AUTOMATIC_LOSSY_QUALITY};
+    use super::{AUTOMATIC_LOSSY_QUALITY, CompressionPreset, resolve_standalone_profile};
 
     #[test]
     fn standalone_profiles_have_exact_adaptive_long_edge_mappings() {

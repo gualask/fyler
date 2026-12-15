@@ -1,14 +1,14 @@
 use anyhow::Result;
 use jpeg_encoder::{ColorType, Encoder};
 use lopdf::{
-    content::Content, content::Operation, dictionary, Dictionary, Document as PdfDoc, Object,
-    Stream,
+    Dictionary, Document as PdfDoc, Object, Stream, content::Content, content::Operation,
+    dictionary,
 };
 use std::fs::{self, File};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::{cleanup_document, optimize_images, save_document, OptimizationOptions};
+use super::{OptimizationOptions, cleanup_document, optimize_images, save_document};
 
 #[path = "tests/roundtrip.rs"]
 mod roundtrip;

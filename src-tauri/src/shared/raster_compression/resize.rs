@@ -1,6 +1,6 @@
 use super::raster::RasterColor;
 use anyhow::{Context, Result};
-use fast_image_resize::{images::Image, FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image};
 
 impl RasterColor {
     fn pixel_type(self) -> PixelType {

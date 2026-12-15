@@ -7,8 +7,8 @@ use image::{DynamicImage, ImageFormat};
 use serde::{Deserialize, Serialize};
 
 use crate::shared::raster_compression::{
-    encode_bmp, encode_jpeg, encode_png, encode_webp, flatten_to_rgb, should_keep_original,
-    with_source_image_bytes, CompressionPreset, JpegColor, Raster, AUTOMATIC_LOSSY_QUALITY,
+    AUTOMATIC_LOSSY_QUALITY, CompressionPreset, JpegColor, Raster, encode_bmp, encode_jpeg,
+    encode_png, encode_webp, flatten_to_rgb, should_keep_original, with_source_image_bytes,
 };
 
 use profile::resolve_standalone_profile;

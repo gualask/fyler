@@ -199,7 +199,7 @@ pub fn effective_page_dictionary(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lopdf::{dictionary, Document as PdfDoc};
+    use lopdf::{Document as PdfDoc, dictionary};
 
     fn source_with_page_tree(base_rotate: i64) -> (PdfDoc, ObjectId) {
         let mut doc = PdfDoc::with_version("1.5");
@@ -261,11 +261,13 @@ mod tests {
         let xobject = resources.get(b"XObject")?.as_dict()?;
         assert!(xobject.get(b"ParentImage").is_ok());
         assert!(xobject.get(b"PageImage").is_ok());
-        assert!(resources
-            .get(b"ColorSpace")?
-            .as_dict()?
-            .get(b"ParentSpace")
-            .is_ok());
+        assert!(
+            resources
+                .get(b"ColorSpace")?
+                .as_dict()?
+                .get(b"ParentSpace")
+                .is_ok()
+        );
 
         Ok(())
     }

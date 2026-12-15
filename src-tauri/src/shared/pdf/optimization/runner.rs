@@ -3,10 +3,10 @@ use std::collections::HashMap;
 use lopdf::{Document as PdfDoc, Object, ObjectId, Stream};
 use rayon::prelude::*;
 
-use super::analysis::{analyze_image_usages, ImageUsage};
-use super::candidate::{discover_candidate, CandidateSkipReason, ImageCandidate};
+use super::analysis::{ImageUsage, analyze_image_usages};
+use super::candidate::{CandidateSkipReason, ImageCandidate, discover_candidate};
 use super::plan::{
-    build_passthrough_plan, build_plan, should_keep_original, usages_for, OptimizationPlan,
+    OptimizationPlan, build_passthrough_plan, build_plan, should_keep_original, usages_for,
 };
 use super::raster::decode_raster;
 use super::rewrite::rewrite_stream;

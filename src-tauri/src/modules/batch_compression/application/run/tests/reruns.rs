@@ -51,9 +51,11 @@ fn changing_destination_is_not_treated_as_an_idempotent_rerun() {
         Some("other-destination/photo.jpg")
     );
     assert!(filesystem.get("other-destination/photo.jpg").is_some());
-    assert!(filesystem
-        .get(first.files[0].output_path.as_deref().unwrap())
-        .is_some());
+    assert!(
+        filesystem
+            .get(first.files[0].output_path.as_deref().unwrap())
+            .is_some()
+    );
 }
 
 #[test]

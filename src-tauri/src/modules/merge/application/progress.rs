@@ -45,7 +45,7 @@ pub(super) fn emit_merge_progress_if_advanced<S: ProgressSink + ?Sized>(
 mod tests {
     use std::sync::Mutex;
 
-    use super::{emit_progress, OperationProgressEnvelope, ProgressSink};
+    use super::{OperationProgressEnvelope, ProgressSink, emit_progress};
 
     #[derive(Default)]
     struct RecordingSink(Mutex<Vec<OperationProgressEnvelope>>);

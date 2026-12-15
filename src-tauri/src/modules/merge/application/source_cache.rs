@@ -89,8 +89,8 @@ pub(super) fn is_last_reference_to_source(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
     use crate::modules::sources::{DocKind, ImagePreviewBytes};

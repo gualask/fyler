@@ -9,11 +9,11 @@ mod release;
 mod unlock;
 
 pub(crate) use contracts::{DocKind, OpenFilesResult, SkippedFile, SkippedFileReason, SourceFile};
-pub(crate) use import::{files_from_paths_with_progress, FilesFromPathsResult, ImportProgress};
+pub(crate) use import::{FilesFromPathsResult, ImportProgress, files_from_paths_with_progress};
 #[cfg(test)]
 pub(crate) use ports::ImagePreviewBytes;
 pub(crate) use ports::{RegisteredSource, SourceImport, SourceLookup, SourceRegistration};
-pub(crate) use registry::{SourceRegistry, IMAGE_EXTENSIONS};
+pub(crate) use registry::{IMAGE_EXTENSIONS, SourceRegistry};
 pub(crate) use release::{
     discard_pending_sources, image_preview, image_preview_for_path, release_sources,
 };

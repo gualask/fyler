@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-pub(crate) use source_format::{detect_kind_from_ext, IMAGE_EXTENSIONS};
+pub(crate) use source_format::{IMAGE_EXTENSIONS, detect_kind_from_ext};
 
 use super::ports::{ImagePreviewBytes, RegisteredSource, SourceLookup, SourceRegistration};
 use state::RegistryState;

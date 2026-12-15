@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use lopdf::{Dictionary, Document as PdfDoc, Object, ObjectId, Stream};
 
-use super::image_page::{prepare_positioned_image, EmbeddedImageXObject};
+use super::image_page::{EmbeddedImageXObject, prepare_positioned_image};
 use super::{ImageEmbeddingOptions, QuarterTurn};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -136,7 +136,7 @@ pub fn append_positioned_images_as_page(
 
 #[cfg(test)]
 mod tests {
-    use super::{image_matrix, prepare_positioned_image, PdfRect};
+    use super::{PdfRect, image_matrix, prepare_positioned_image};
     use crate::shared::pdf::image_embedding::{ImageEmbeddingOptions, QuarterTurn};
 
     fn jpeg_with_orientation(width: u32, height: u32, orientation: u16) -> anyhow::Result<Vec<u8>> {

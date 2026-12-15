@@ -1,11 +1,11 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use rayon::prelude::*;
 use rayon::ThreadPoolBuilder;
+use rayon::prelude::*;
 
 use super::contracts::{PasswordProtectedFile, SkippedFile, SourceFile};
-use super::import_candidates::{collect_import_results, registered_file_from_path, ImportResults};
+use super::import_candidates::{ImportResults, collect_import_results, registered_file_from_path};
 use super::ports::{ImagePreviewBytes, SourceImport, SourceRegistration};
 use super::registry::SourceRegistry;
 

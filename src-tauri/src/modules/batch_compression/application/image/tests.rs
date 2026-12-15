@@ -3,9 +3,8 @@ use std::io::Cursor;
 use image::{DynamicImage, ImageFormat, RgbImage, RgbaImage};
 
 use super::{
-    compress_standalone_image, output_format, output_quality, RasterFileFormat,
-    StandaloneImageOutputMode, StandaloneImageRequest, StandaloneImageResult,
-    UnsupportedImageReason,
+    RasterFileFormat, StandaloneImageOutputMode, StandaloneImageRequest, StandaloneImageResult,
+    UnsupportedImageReason, compress_standalone_image, output_format, output_quality,
 };
 use crate::shared::raster_compression::CompressionPreset;
 

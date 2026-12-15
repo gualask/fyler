@@ -1,8 +1,8 @@
 use crate::modules::sources::{DocKind, SourceLookup};
 use crate::shared::error::{UserFacingError, UserFacingErrorCode};
 use crate::shared::pdf::image_embedding::{
-    image_export_preview_layout as capability_image_export_preview_layout,
     ImageExportPreviewLayout, ImageFit as CapabilityImageFit, QuarterTurn,
+    image_export_preview_layout as capability_image_export_preview_layout,
 };
 
 use super::ImageFit;

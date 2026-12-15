@@ -2,8 +2,8 @@ use anyhow::Context;
 use tauri_plugin_store::StoreExt;
 
 use super::application::{
-    SettingsPersistence, StoredSettings, KEY_ACCENT, KEY_FINAL_DOCUMENT_LAYOUT, KEY_IS_DARK,
-    KEY_LOCALE, KEY_TUTORIAL_SEEN, SETTINGS_STORE_FILE,
+    KEY_ACCENT, KEY_FINAL_DOCUMENT_LAYOUT, KEY_IS_DARK, KEY_LOCALE, KEY_TUTORIAL_SEEN,
+    SETTINGS_STORE_FILE, SettingsPersistence, StoredSettings,
 };
 
 /// Tauri plugin-store implementation of the settings persistence port.

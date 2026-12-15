@@ -1,7 +1,7 @@
 use anyhow::Result;
 use image::DynamicImage;
 
-use crate::shared::raster_compression::{encode_jpeg, flatten_to_white_rgb, JpegColor, Raster};
+use crate::shared::raster_compression::{JpegColor, Raster, encode_jpeg, flatten_to_white_rgb};
 
 use super::policy::{ImageEmbedDecision, PdfImageEncoding};
 

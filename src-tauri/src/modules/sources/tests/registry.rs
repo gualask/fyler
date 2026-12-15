@@ -2,8 +2,8 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use super::super::application::{
-    release_sources, DocKind, RegisteredSource, SourceFile, SourceLookup, SourceRegistration,
-    SourceRegistry,
+    DocKind, RegisteredSource, SourceFile, SourceLookup, SourceRegistration, SourceRegistry,
+    release_sources,
 };
 use super::temp_path;
 

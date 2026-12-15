@@ -1,9 +1,9 @@
 use anyhow::{Context, Result};
-use image::{metadata::Orientation, ImageDecoder, ImageFormat};
+use image::{ImageDecoder, ImageFormat, metadata::Orientation};
 
 use super::{
-    image_decode_guard, open_source_reader, read_webp_bytes, validate_image_dimensions,
-    SourceReader,
+    SourceReader, image_decode_guard, open_source_reader, read_webp_bytes,
+    validate_image_dimensions,
 };
 
 pub(super) fn webp_dimensions_and_bytes(path: &str) -> Result<((u32, u32), Vec<u8>)> {

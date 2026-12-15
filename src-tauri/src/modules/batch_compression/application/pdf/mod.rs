@@ -8,10 +8,10 @@ use lopdf::{Document, LoadOptions};
 
 use crate::shared::{
     pdf::optimization::{
-        cleanup_document, optimize_standalone_images, OptimizationOptions, OptimizationSummary,
+        OptimizationOptions, OptimizationSummary, cleanup_document, optimize_standalone_images,
     },
     raster_compression::{
-        resolve_page_profile, should_keep_original, CompressionPreset, MAX_RASTER_DECODE_BYTES,
+        CompressionPreset, MAX_RASTER_DECODE_BYTES, resolve_page_profile, should_keep_original,
     },
 };
 

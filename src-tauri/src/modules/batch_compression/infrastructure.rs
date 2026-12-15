@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::Context;
 
-use crate::shared::filesystem::{write_through_sibling, ExistingDestination};
+use crate::shared::filesystem::{ExistingDestination, write_through_sibling};
 
 use super::application::{BatchFileSystem, OutputCommitMode, SourceReadError};
 

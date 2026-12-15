@@ -19,7 +19,7 @@ pub(crate) fn emit(sink: &dyn ProgressSink, phase: &'static str, percentage: u8)
 mod tests {
     use std::sync::Mutex;
 
-    use super::{emit, OperationProgressEnvelope, ProgressSink};
+    use super::{OperationProgressEnvelope, ProgressSink, emit};
 
     #[derive(Default)]
     struct RecordingSink(Mutex<Vec<OperationProgressEnvelope>>);

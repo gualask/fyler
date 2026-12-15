@@ -7,12 +7,12 @@ use tauri_plugin_dialog::DialogExt;
 use crate::modules::sources::{SourceFile, SourceRegistry};
 use crate::shared::error::{AppError, UserFacingError, UserFacingErrorCode};
 use crate::shared::filesystem::{AtomicOutputWriter, OutputPathAuthorizations};
-use crate::shared::operation_progress::{OperationProgressEnvelope, OPERATION_PROGRESS_EVENT};
+use crate::shared::operation_progress::{OPERATION_PROGRESS_EVENT, OperationProgressEnvelope};
 
 use super::application::{
-    export_page_composition as export_page_composition_use_case, preview_layout,
     CompositionPreviewLayout, GeneratedRasterStore, PageCompositionExportRequest,
     PageCompositionResult, PreviewLayoutRequest, ProgressSink,
+    export_page_composition as export_page_composition_use_case, preview_layout,
 };
 
 struct TauriProgressSink {

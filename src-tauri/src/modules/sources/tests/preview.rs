@@ -2,7 +2,7 @@ use std::fs;
 
 use image::{GenericImageView, ImageFormat, RgbImage, RgbaImage};
 
-use super::super::application::{image_preview, image_preview_for_path, SourceRegistry};
+use super::super::application::{SourceRegistry, image_preview, image_preview_for_path};
 use super::{files_from_paths, temp_path};
 
 #[test]

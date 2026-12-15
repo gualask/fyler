@@ -3,8 +3,8 @@ use image::GenericImageView;
 use lopdf::{Document as PdfDoc, Object, ObjectId};
 
 use super::{
-    decide_image_embed, prepare_pdf_image, with_source_image, ImageEmbeddingOptions, ImageFit,
-    QuarterTurn,
+    ImageEmbeddingOptions, ImageFit, QuarterTurn, decide_image_embed, prepare_pdf_image,
+    with_source_image,
 };
 
 use super::layout::compute_image_export_layout;

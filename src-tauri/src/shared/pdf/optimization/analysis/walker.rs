@@ -1,10 +1,10 @@
 use std::collections::{HashMap, HashSet};
 
-use lopdf::{content::Operation, Document as PdfDoc, ObjectId};
+use lopdf::{Document as PdfDoc, ObjectId, content::Operation};
 
-use super::resources::{decode_form, resolve_xobject, FormXObject, ResourceMap, XObjectKind};
-use super::transform::AffineTransform;
 use super::ImageUsage;
+use super::resources::{FormXObject, ResourceMap, XObjectKind, decode_form, resolve_xobject};
+use super::transform::AffineTransform;
 
 fn restore_graphics_state(stack: &mut Vec<AffineTransform>, current_ctm: &mut AffineTransform) {
     if let Some(previous) = stack.pop() {

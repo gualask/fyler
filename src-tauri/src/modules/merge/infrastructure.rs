@@ -2,7 +2,7 @@
 
 use lopdf::Document as PdfDoc;
 
-use crate::shared::filesystem::{write_atomically, AtomicOutputWriter};
+use crate::shared::filesystem::{AtomicOutputWriter, write_atomically};
 use crate::shared::pdf::optimization;
 
 use super::application::OutputWriter;

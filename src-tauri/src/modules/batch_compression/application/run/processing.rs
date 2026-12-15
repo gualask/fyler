@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
 
 use crate::modules::batch_compression::application::image::{
-    compress_standalone_image, RasterFileFormat, StandaloneImageRequest, StandaloneImageResult,
-    UnsupportedImageReason,
+    RasterFileFormat, StandaloneImageRequest, StandaloneImageResult, UnsupportedImageReason,
+    compress_standalone_image,
 };
 use crate::modules::batch_compression::application::pdf::{
-    compress_standalone_pdf, PdfSkipReason, StandalonePdfRequest, StandalonePdfResult,
-    MAX_PDF_SOURCE_BYTES,
+    MAX_PDF_SOURCE_BYTES, PdfSkipReason, StandalonePdfRequest, StandalonePdfResult,
+    compress_standalone_pdf,
 };
 use crate::modules::batch_compression::application::session::RelevantSettings;
 use crate::modules::batch_compression::application::{
@@ -43,10 +43,10 @@ pub(super) fn process_one<F: BatchFileSystem>(filesystem: &F, plan: WorkPlan) ->
     let source_bytes = match filesystem.read_limited(source_path, max_source_bytes(plan.kind)) {
         Ok(bytes) => bytes,
         Err(SourceReadError::TooLarge) => {
-            return failed_item(&plan, None, BatchFailureReason::SourceTooLarge)
+            return failed_item(&plan, None, BatchFailureReason::SourceTooLarge);
         }
         Err(SourceReadError::Unreadable) => {
-            return failed_item(&plan, None, BatchFailureReason::SourceUnreadable)
+            return failed_item(&plan, None, BatchFailureReason::SourceUnreadable);
         }
     };
     let original_bytes = u64::try_from(source_bytes.len()).unwrap_or(u64::MAX);
@@ -94,16 +94,15 @@ pub(super) fn process_one<F: BatchFileSystem>(filesystem: &F, plan: WorkPlan) ->
     }
     if let Some(previous) = plan.previous_output.as_ref().filter(|previous| {
         **previous != output_slot.path && previous.parent() == output_slot.path.parent()
-    }) {
-        if filesystem.remove_owned(previous).is_err() {
-            // Best effort: the new output goes too, so the file keeps the one output it had.
-            let _rollback = filesystem.remove_owned(&output_slot.path);
-            return failed_item(
-                &plan,
-                Some(original_bytes),
-                BatchFailureReason::OutputNotWritten,
-            );
-        }
+    }) && filesystem.remove_owned(previous).is_err()
+    {
+        // Best effort: the new output goes too, so the file keeps the one output it had.
+        let _rollback = filesystem.remove_owned(&output_slot.path);
+        return failed_item(
+            &plan,
+            Some(original_bytes),
+            BatchFailureReason::OutputNotWritten,
+        );
     }
 
     let output_bytes = u64::try_from(bytes.len()).unwrap_or(u64::MAX);

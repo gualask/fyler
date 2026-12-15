@@ -1,7 +1,7 @@
 use anyhow::Result;
 use lopdf::{Object, Stream};
 
-use crate::shared::raster_compression::{encode_jpeg, JpegColor, Raster, RasterColor};
+use crate::shared::raster_compression::{JpegColor, Raster, RasterColor, encode_jpeg};
 
 use super::plan::OutputEncoding;
 

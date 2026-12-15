@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use lopdf::{
-    dictionary, Dictionary, Document, IncrementalDocument, Object, ObjectId, Stream, StringFormat,
+    Dictionary, Document, IncrementalDocument, Object, ObjectId, Stream, StringFormat, dictionary,
 };
 
 fn text(value: &str) -> Object {

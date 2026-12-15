@@ -3,10 +3,10 @@ use lopdf::Document as PdfDoc;
 #[cfg(test)]
 mod tests;
 
+use super::ProgressSink;
 use super::compose::compose_document;
 use super::contracts::{ExportItem, MergeRequest, MergeResult, OptimizeOptions};
 use super::progress::emit_progress;
-use super::ProgressSink;
 
 use crate::modules::sources::SourceLookup;
 use crate::shared::error::{UserFacingError, UserFacingErrorCode};

@@ -5,8 +5,8 @@ use image::{
 use std::io::Cursor;
 
 use super::{
-    image_decode_guard, image_decode_limits, source_format, validate_image_dimensions,
-    validate_source_bytes, SourceImageDescriptor, SourceImageFormat, MAX_RASTER_DECODE_BYTES,
+    MAX_RASTER_DECODE_BYTES, SourceImageDescriptor, SourceImageFormat, image_decode_guard,
+    image_decode_limits, source_format, validate_image_dimensions, validate_source_bytes,
 };
 
 fn load_source_image_bytes_unlocked(
@@ -42,10 +42,9 @@ fn load_source_image_bytes_unlocked(
         );
         if let Some(exif) = webpx::get_exif(bytes)
             .map_err(|error| anyhow::anyhow!("failed to read WebP EXIF metadata: {error}"))?
+            && let Some(orientation) = image::metadata::Orientation::from_exif_chunk(&exif)
         {
-            if let Some(orientation) = image::metadata::Orientation::from_exif_chunk(&exif) {
-                img.apply_orientation(orientation);
-            }
+            img.apply_orientation(orientation);
         }
         let (width, height) = img.dimensions();
         return Ok((

@@ -1,6 +1,6 @@
 use crate::shared::pdf::composition::PdfComposer;
 use crate::shared::pdf::image_embedding::{
-    image_export_preview_layout, ImageEmbeddingOptions, ImageFit, QuarterTurn,
+    ImageEmbeddingOptions, ImageFit, QuarterTurn, image_export_preview_layout,
 };
 
 use anyhow::Context;

@@ -14,22 +14,20 @@ pub(super) struct RegistryState {
 
 impl RegistryState {
     pub(super) fn insert_source(&mut self, file_id: String, registered: RegisteredSource) {
-        if let Some(previous) = self.sources_by_id.get(&file_id) {
-            if previous.original_path != registered.original_path
-                && self.id_by_original_path.get(&previous.original_path) == Some(&file_id)
-            {
-                self.id_by_original_path.remove(&previous.original_path);
-            }
+        if let Some(previous) = self.sources_by_id.get(&file_id)
+            && previous.original_path != registered.original_path
+            && self.id_by_original_path.get(&previous.original_path) == Some(&file_id)
+        {
+            self.id_by_original_path.remove(&previous.original_path);
         }
 
         if let Some(previous_id) = self
             .id_by_original_path
             .insert(registered.original_path.clone(), file_id.clone())
+            && previous_id != file_id
         {
-            if previous_id != file_id {
-                self.sources_by_id.remove(&previous_id);
-                self.image_previews_by_id.remove(&previous_id);
-            }
+            self.sources_by_id.remove(&previous_id);
+            self.image_previews_by_id.remove(&previous_id);
         }
 
         self.password_required_paths

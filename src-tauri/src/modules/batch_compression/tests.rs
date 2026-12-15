@@ -4,8 +4,8 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use super::application::{
-    inspect_source, BatchFileSystem, OutputCommitMode, PixelDimensions, RasterFileFormat,
-    SourceReadError, MAX_PDF_SOURCE_BYTES,
+    BatchFileSystem, MAX_PDF_SOURCE_BYTES, OutputCommitMode, PixelDimensions, RasterFileFormat,
+    SourceReadError, inspect_source,
 };
 use super::infrastructure::NativeBatchFileSystem;
 
@@ -51,7 +51,7 @@ impl BatchFileSystem for LimitedReads {
 }
 
 fn one_page_pdf(directory: &Path) -> anyhow::Result<std::path::PathBuf> {
-    use lopdf::{dictionary, Document, Object};
+    use lopdf::{Document, Object, dictionary};
 
     let mut document = Document::with_version("1.5");
     let pages_id = document.new_object_id();

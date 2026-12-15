@@ -2,8 +2,8 @@ use lopdf::Document as PdfDoc;
 
 use super::progress::{emit_merge_progress_if_advanced, emit_progress};
 use super::source_cache::{
-    build_last_use_index, export_item_file_id, is_last_reference_to_source, load_cached_pdf_source,
-    resolve_cached_source, PdfSourceCache, SourceCache,
+    PdfSourceCache, SourceCache, build_last_use_index, export_item_file_id,
+    is_last_reference_to_source, load_cached_pdf_source, resolve_cached_source,
 };
 use super::{ExportItem, FileEdits, ImageFit, MergeRequest, OptimizeOptions, ProgressSink};
 

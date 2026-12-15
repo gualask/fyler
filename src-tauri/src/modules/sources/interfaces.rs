@@ -8,10 +8,11 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 use crate::shared::error::{AppError, UserFacingError, UserFacingErrorCode};
 
 use super::application::{
+    FilesFromPathsResult, IMAGE_EXTENSIONS, ImportProgress, OpenFilesResult, SkippedFile,
+    SkippedFileReason, SourceFile, SourceRegistry,
     discard_pending_sources as discard_pending_sources_use_case, files_from_paths_with_progress,
     image_preview, image_preview_for_path, release_sources as release_sources_use_case,
-    unlock_pdf_source as unlock_pdf_source_use_case, FilesFromPathsResult, ImportProgress,
-    OpenFilesResult, SkippedFile, SkippedFileReason, SourceFile, SourceRegistry, IMAGE_EXTENSIONS,
+    unlock_pdf_source as unlock_pdf_source_use_case,
 };
 use super::infrastructure::DiskSourceMetadata;
 
@@ -318,7 +319,7 @@ mod tests {
 
     use tauri_plugin_dialog::FilePath;
 
-    use super::{split_dropped_paths, split_picked_files, SkippedFile, SkippedFileReason};
+    use super::{SkippedFile, SkippedFileReason, split_dropped_paths, split_picked_files};
 
     fn reported(skipped: &[SkippedFile]) -> Vec<(&str, SkippedFileReason)> {
         skipped
