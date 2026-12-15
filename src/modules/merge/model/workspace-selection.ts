@@ -17,9 +17,7 @@ type FocusSourceIntent = {
 };
 
 export type SelectionAfterAddIntent =
-    | PreserveSelectionIntent
-    | SelectFileIntent
-    | FocusSourceIntent;
+    PreserveSelectionIntent | SelectFileIntent | FocusSourceIntent;
 
 export function resolveSelectionAfterAdd(
     currentSelectedId: string | null,

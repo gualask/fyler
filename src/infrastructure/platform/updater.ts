@@ -8,7 +8,7 @@ export type AvailableUpdate = {
 
 export async function checkForUpdate(): Promise<AvailableUpdate | null> {
     const update = await check();
-    if (!update?.available) return null;
+    if (!update) return null;
 
     return {
         version: update.version,

@@ -1,14 +1,11 @@
-mod contracts;
-mod ports;
-mod progress;
-mod run;
-mod session;
+//! Batch compression workflow: its inspection, run and session, its adapters and its commands.
 
-pub(crate) use contracts::{
-    BatchCompressionRequest, BatchCompressionResult, BatchCompressionSettings, BatchFileResult,
-    BatchFileStatus, BatchSkipReason, BatchSummary, PixelDimensions,
-};
-pub(crate) use ports::{BatchFileSystem, OutputCommitMode};
-pub(crate) use progress::BatchProgressSink;
-pub(crate) use run::compress_batch_with_progress;
-pub(crate) use session::BatchCompressionSession;
+mod application;
+mod infrastructure;
+pub(crate) mod interfaces;
+
+pub(crate) use application::BatchCompressionSession;
+pub(crate) use infrastructure::{BatchDestinationAuthorizations, NativeBatchFileSystem};
+
+#[cfg(test)]
+mod tests;

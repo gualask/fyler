@@ -18,12 +18,7 @@ const snapshot: DiagnosticsSnapshot = {
     },
     session: {
         alwaysOnTop: false,
-        fileCount: 2,
-        finalPageCount: 4,
-        optimizationPreset: 'light',
-        imageFit: 'contain',
-        targetDpi: null,
-        jpegQuality: null,
+        workflow: null,
     },
     recentEvents: [],
 };

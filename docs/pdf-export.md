@@ -90,6 +90,10 @@ Current rule:
 - renumber objects
 - never depend on object streams for reaching the target file size
 
+Classic save writes every object on its own and keeps the cross-reference format of the document.
+A document Fyler builds (Create a PDF, front/back) is PDF 1.5 with a cross-reference stream; a file
+batch compression rewrites keeps the version and the cross-reference table or stream it came with.
+
 Most meaningful size reduction comes from image handling, not from aggressive
 container-level rewriting.
 
@@ -125,7 +129,7 @@ Current preset policy for imported image pages:
   - lossless or unknown sources stay raw/lossless inside the PDF (except WebP)
 - `Light`
   - same conservative philosophy as `Original`
-  - JPEG sources are embedded as-is when no resize is required
+  - JPEG sources are embedded as-is when no resize is required and no JPEG quality was chosen
   - lossless or unknown sources are not forced into JPEG (except WebP)
 - `Balanced`
   - imported image pages default to JPEG quality 92 at a 170 DPI target
@@ -176,13 +180,14 @@ revisited if Fyler later supports richer compositing scenarios.
 
 ### Target-DPI resizing for imported image pages
 
-When `targetDpi` is set, imported image pages can be downscaled before encoding.
+A compressing preset carries a target DPI, and imported image pages can be downscaled to it before
+encoding. An export request names a preset and never a DPI of its own.
 
 The target size is derived from:
 
 - the selected image fit mode (`fit`, `contain`, `cover`)
 - the resulting drawn size in PDF points
-- the requested `targetDpi`
+- the preset's target DPI
 
 Only downscaling is performed (never upscaling).
 
@@ -265,6 +270,12 @@ Batch compression allocates collision-safe output names before starting work and
 two sources concurrently. Every source produces an independent `compressed`, `already optimized`,
 `skipped`, or `failed` result.
 
+A source larger than 256 MiB, or 64 MiB for WebP, is not read and fails as too large. The limits
+are `MAX_PDF_SOURCE_BYTES` in `src-tauri/src/modules/batch_compression/application/pdf/mod.rs`, and
+`MAX_IMAGE_SOURCE_BYTES` and `MAX_WEBP_SOURCE_BYTES` in `application/run/processing.rs` of the same
+module. For PDFs the limit belongs to batch compression alone: Create-a-PDF and front/back set no
+PDF size limit.
+
 For PDFs, the standalone optimizer applies the selected image-optimization policy, removes
 unreferenced objects, renumbers the remaining object graph, and compresses eligible unfiltered
 streams without changing page order. It keeps the original file unless the candidate is at least 5%
@@ -284,8 +295,10 @@ User-facing presets remain simple:
 - `Balanced`
 - `Compact`
 
-Create-a-PDF and front/back workflows default to `Light`. Batch compression defaults to `Balanced`
-and does not offer `Original`, because a batch run must have an active compression policy.
+Only Create-a-PDF offers `Original`. Batch compression rejects it, because a batch run must have an
+active compression policy, and front/back offers the three compressing presets only.
+
+Create-a-PDF and front/back workflows default to `Light`; batch compression defaults to `Balanced`.
 
 Reasoning:
 
@@ -295,6 +308,27 @@ Reasoning:
 
 `Balanced` remains the better "shareable PDF" preset, but it is more opinionated
 because it can push imported image pages toward JPEG output more aggressively.
+
+### JPEG quality
+
+Every workflow pairs the preset with a JPEG quality, one of `JPEG_QUALITY_VALUES` in
+`src/capabilities/compression-profiles/compression-profile-options.ts`. The preset decides the
+resolution; the quality decides how hard re-encoded images are compressed. The backend resolves the
+pair in `src-tauri/src/shared/raster_compression/profile.rs`: a quality sent with a preset is
+used, and a request without a quality leaves it automatic (`AUTOMATIC_LOSSY_QUALITY`).
+
+Create-a-PDF and front/back send the default quality (`DEFAULT_JPEG_QUALITY`) as no quality at all,
+so the automatic policy applies and the [JPEG fast path](#jpeg-fast-path) stays available: they
+compose a new document, where re-encoding a JPEG the preset would not resize would only cost
+quality.
+
+Batch compression always sends the selected quality, the default included, because its only job is
+to make existing files smaller. With a quality, the optimizer recompresses every image it can
+rewrite inside a PDF, also one the preset would not resize, under the
+[re-encoding policy](#re-encoding-policy); left automatic, it would skip a JPEG that is already
+within the preset's resolution.
+
+`Original` takes no quality, and Create-a-PDF disables the control with it.
 
 ## Why this direction
 

@@ -1,4 +1,4 @@
-import type { BasicCompressionPreset } from '@/capabilities/compression-profiles';
+import type { BasicCompressionPreset, JpegQualityValue } from '@/capabilities/compression-profiles';
 import type { QuarterTurn } from '@/shared/domain';
 
 /** A page or image selected for merge export. */
@@ -23,15 +23,14 @@ export type FileEdits = {
 };
 
 export type ExportItem =
-    | { kind: 'pdf'; fileId: string; pageNum: number }
-    | { kind: 'image'; fileId: string };
+    { kind: 'pdf'; fileId: string; pageNum: number } | { kind: 'image'; fileId: string };
 
 export type ImageFit = 'fit' | 'contain' | 'cover';
 
 export type OptimizeOptions = {
-    preset?: BasicCompressionPreset;
-    jpegQuality?: number;
-    targetDpi?: number;
+    preset: BasicCompressionPreset;
+    /** Left out to let the compression be automatic. */
+    jpegQuality?: JpegQualityValue;
 };
 
 export type MergeRequest = {
@@ -39,7 +38,7 @@ export type MergeRequest = {
     edits: Record<string, FileEdits>;
     outputPath: string;
     imageFit: ImageFit;
-    optimize?: OptimizeOptions;
+    optimize: OptimizeOptions;
 };
 
 export type MergeResult = {

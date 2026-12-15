@@ -7,10 +7,7 @@ import { MergeWorkflow } from '@/modules/merge/ui';
 import { PageCompositionWorkflow } from '@/modules/page-composition';
 import { useSupportDiagnostics } from '@/modules/support';
 import { TaskHome } from '@/modules/task-home';
-import {
-    EMPTY_MERGE_DIAGNOSTICS,
-    type MergeDiagnosticsSnapshot,
-} from '@/shared/contracts/merge-diagnostics';
+import type { WorkflowSessionDiagnostics } from '@/shared/contracts/workflow-diagnostics';
 import { useTheme } from '@/shared/preferences';
 import { type AppWindowProfile, applyAppWindowProfile } from './app-window-profile';
 import { AppOverlays } from './overlays/AppOverlays';
@@ -37,19 +34,16 @@ export function AppContent() {
     const notifications = useAppNotifications();
     const applicationWindow = useApplicationWindowPort();
     const { isDark, toggleTheme, accent, setAccent } = useTheme();
-    const [mergeDiagnostics, setMergeDiagnostics] =
-        useState<MergeDiagnosticsSnapshot>(EMPTY_MERGE_DIAGNOSTICS);
+    const [operation, setOperation] = useState<AppWindowProfile>('home');
+    const [workflowDiagnostics, setWorkflowDiagnostics] =
+        useState<WorkflowSessionDiagnostics | null>(null);
     const alwaysOnTop = useAlwaysOnTop(applicationWindow, notifications.showError);
     const support = useSupportDiagnostics({
         isDark,
         isAlwaysOnTop: alwaysOnTop.isAlwaysOnTop,
-        ...mergeDiagnostics,
+        // The last snapshot of a workflow outlives it: only the open workflow's one is current.
+        workflow: workflowDiagnostics?.workflow === operation ? workflowDiagnostics : null,
     });
-    const [operation, setOperation] = useState<AppWindowProfile>('home');
-
-    useEffect(() => {
-        if (operation !== 'merge') setMergeDiagnostics(EMPTY_MERGE_DIAGNOSTICS);
-    }, [operation]);
 
     useEffect(() => {
         let active = true;
@@ -112,7 +106,7 @@ export function AppContent() {
                 <MergeWorkflow
                     notifications={notifications}
                     onReportBug={support.openReportBug}
-                    onDiagnosticsChange={setMergeDiagnostics}
+                    onDiagnosticsChange={setWorkflowDiagnostics}
                     onExit={returnHome}
                     settings={{ renderSettingsMenu: settingsMenu }}
                     renderAlwaysOnTopControl={alwaysOnTopControl}
@@ -122,6 +116,7 @@ export function AppContent() {
             {operation === 'page-composition' ? (
                 <PageCompositionWorkflow
                     notifications={notifications}
+                    onDiagnosticsChange={setWorkflowDiagnostics}
                     onExit={returnHome}
                     renderSettingsMenu={() => settingsMenu()}
                     renderAlwaysOnTopControl={alwaysOnTopControl}
@@ -131,6 +126,7 @@ export function AppContent() {
             {operation === 'batch-compression' ? (
                 <BatchCompressionWorkflow
                     notifications={notifications}
+                    onDiagnosticsChange={setWorkflowDiagnostics}
                     onExit={returnHome}
                     renderSettingsMenu={() => settingsMenu()}
                     renderAlwaysOnTopControl={alwaysOnTopControl}

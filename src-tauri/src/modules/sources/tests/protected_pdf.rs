@@ -6,14 +6,14 @@ use lopdf::{
     Document as PdfDoc, EncryptionState, EncryptionVersion, Object, Permissions, StringFormat,
 };
 
-use super::super::{
-    discard_pending_sources, files_from_paths, unlock_pdf_source, SourceLifecycle, SourceLookup,
+use super::super::application::{
+    discard_pending_sources, unlock_pdf_source, SourceLookup, SourceRegistry,
 };
-use super::temp_path;
-use crate::capabilities::pdf::metadata::{
+use super::super::infrastructure::DiskSourceMetadata;
+use super::{files_from_paths, temp_path};
+use crate::shared::pdf::metadata::{
     count_pages, count_pages_with_password, is_password_required_error,
 };
-use crate::infrastructure::source_registry::SourceRegistry;
 
 const TEST_PDF_PASSWORD: &str = "fyler-test";
 
@@ -100,6 +100,7 @@ fn protected_pdf_stays_deduplicated_until_unlocked_or_skipped() -> anyhow::Resul
 
     let wrong = unlock_pdf_source(
         &registry,
+        &DiskSourceMetadata,
         encrypted_path.clone(),
         "wrong-password".to_string(),
     );
@@ -107,6 +108,7 @@ fn protected_pdf_stays_deduplicated_until_unlocked_or_skipped() -> anyhow::Resul
 
     let unlocked = unlock_pdf_source(
         &registry,
+        &DiskSourceMetadata,
         encrypted_path.clone(),
         TEST_PDF_PASSWORD.to_string(),
     )?;

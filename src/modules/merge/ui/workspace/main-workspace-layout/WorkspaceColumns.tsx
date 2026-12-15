@@ -120,11 +120,9 @@ export function OutputColumn({
                 <OutputPanel
                     imageFit={optimize.imageFit}
                     jpegQuality={optimize.jpegQuality}
-                    targetDpi={optimize.targetDpi}
                     optimizationPreset={optimize.optimizationPreset}
                     onImageFitChange={optimize.setImageFit}
                     onJpegQualityChange={optimize.setJpegQuality}
-                    onTargetDpiChange={optimize.setTargetDpi}
                     onOptimizationPresetChange={optimize.setOptimizationPreset}
                 />
             </footer>

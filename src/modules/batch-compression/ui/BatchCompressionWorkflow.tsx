@@ -1,21 +1,45 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { PdfCacheProvider } from '@/infrastructure/pdfjs';
+import type { BatchCompressionSessionDiagnostics } from '@/shared/contracts/workflow-diagnostics';
 import { useTranslation } from '@/shared/i18n';
 import { DragOverlay } from '@/shared/ui/workspace/DragOverlay';
 import { EmptyState } from '@/shared/ui/workspace/EmptyState';
 import { useBatchWorkspace } from '../application';
+import type { BatchWorkspaceState } from '../model';
 import { BatchCompressionHeader } from './BatchCompressionHeader';
 import { BatchSettingsPanel } from './batch-settings-panel';
 import { BatchSourceList } from './batch-source-list';
 
+/** Publishes what a support report says about this workflow: its files and its settings. */
+function useBatchDiagnostics(
+    state: BatchWorkspaceState,
+    onDiagnosticsChange?: (snapshot: BatchCompressionSessionDiagnostics) => void,
+) {
+    const fileCount = state.sources.length;
+    const { preset, imageOutputMode, jpegQuality } = state.settings;
+    const hasDestination = state.destinationPath !== '';
+    useEffect(() => {
+        onDiagnosticsChange?.({
+            workflow: 'batch-compression',
+            fileCount,
+            optimizationPreset: preset,
+            imageOutput: imageOutputMode,
+            jpegQuality,
+            hasDestination,
+        });
+    }, [onDiagnosticsChange, fileCount, preset, imageOutputMode, jpegQuality, hasDestination]);
+}
+
 function BatchCompressionWorkspace({
     notifications,
+    onDiagnosticsChange,
     onExit,
     renderSettingsMenu,
     renderAlwaysOnTopControl,
     renderProgressOverlay,
 }: {
     notifications: Parameters<typeof useBatchWorkspace>[0];
+    onDiagnosticsChange?: (snapshot: BatchCompressionSessionDiagnostics) => void;
     onExit: () => void;
     renderSettingsMenu: () => ReactNode;
     renderAlwaysOnTopControl: () => ReactNode;
@@ -24,6 +48,7 @@ function BatchCompressionWorkspace({
     const { t } = useTranslation();
     const workspace = useBatchWorkspace(notifications, t);
     const { state, summary } = workspace;
+    useBatchDiagnostics(state, onDiagnosticsChange);
     const hasImageSources = state.sources.some((source) => source.kind === 'image');
     const completedCount =
         summary.compressed + summary.alreadyOptimized + summary.skipped + summary.failed;

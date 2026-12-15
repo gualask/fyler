@@ -18,6 +18,20 @@ test('resolves a backward drag to one final store commit', () => {
     });
 });
 
+test('resolves each step of a keyboard move against the order it started from', () => {
+    assert.deepEqual(resolveReorderCommit(['a', 'b', 'c'], ['b', 'a', 'c'], 'a'), {
+        fromId: 'a',
+        toId: 'b',
+        position: 2,
+    });
+    // Escape puts a page moved two steps back where it was grabbed.
+    assert.deepEqual(resolveReorderCommit(['b', 'c', 'a'], ['a', 'b', 'c'], 'a'), {
+        fromId: 'a',
+        toId: 'b',
+        position: 1,
+    });
+});
+
 test('does not commit an unchanged or inconsistent drag session', () => {
     assert.equal(resolveReorderCommit(['a', 'b'], ['a', 'b'], 'a'), null);
     assert.equal(resolveReorderCommit(['a', 'b'], ['a', 'c'], 'a'), null);

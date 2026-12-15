@@ -96,6 +96,25 @@ describe('page composition model', () => {
             top: { fileId: 'image', rotation: 0 },
             bottom: { fileId: 'raster', rotation: 0 },
         });
-        expect(request.optimization).toEqual({ preset: 'light', jpegQuality: 92 });
+        expect(request.optimization).toEqual({ preset: 'light' });
+    });
+
+    it('asks for a JPEG quality only when one other than the default was chosen', () => {
+        let composition = pageCompositionReducer(EMPTY_PAGE_COMPOSITION, {
+            type: 'assign',
+            region: 'top',
+            source: { kind: 'image', file: file('front') },
+        });
+        composition = pageCompositionReducer(composition, {
+            type: 'assign',
+            region: 'bottom',
+            source: { kind: 'image', file: file('back') },
+        });
+
+        const automatic = toExportRequest(composition, '/tmp/output.pdf', 'pdf', 'compact', 92);
+        const chosen = toExportRequest(composition, '/tmp/output.pdf', 'pdf', 'compact', 85);
+
+        expect(automatic.optimization).toEqual({ preset: 'compact' });
+        expect(chosen.optimization).toEqual({ preset: 'compact', jpegQuality: 85 });
     });
 });

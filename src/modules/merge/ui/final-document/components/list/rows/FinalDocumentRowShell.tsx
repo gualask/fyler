@@ -1,7 +1,7 @@
 import { IconGripVertical, IconX } from '@tabler/icons-react';
 import { Reorder, useDragControls } from 'motion/react';
 import type { KeyboardEvent, ReactNode, PointerEvent as ReactPointerEvent } from 'react';
-import { createContext, useCallback, useContext, useMemo } from 'react';
+import { createContext, useCallback, useContext, useId, useMemo } from 'react';
 
 import { useTranslation } from '@/shared/i18n';
 import { FocusFlashOverlay } from '@/shared/ui/feedback/FocusFlashOverlay';
@@ -99,6 +99,7 @@ export function FinalDocumentRowShell({
     onDragCancel,
 }: Props) {
     const { t } = useTranslation();
+    const keyboardHintId = useId();
     const dragControls = useDragControls();
     const startDrag = useCallback(
         (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -125,10 +126,14 @@ export function FinalDocumentRowShell({
             onDragStart={onDragStart}
             onDragEnd={onDragEnd}
             data-final-page-id={item.page.id}
-            className="relative flex min-w-0 items-stretch gap-4"
+            aria-describedby={keyboardHintId}
+            className="relative flex min-w-0 items-stretch gap-4 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent-muted focus-visible:ring-offset-2 focus-visible:ring-offset-ui-surface"
             whileDrag={{ opacity: 0.55 }}
             transition={{ duration: 0.35, ease: [0.25, 0.46, 0.45, 0.94] }}
         >
+            <span id={keyboardHintId} hidden>
+                {t('finalDocument.keyboardReorderHint')}
+            </span>
             <ListRowIndexControls
                 indexLabel={item.index + 1}
                 isFirst={isFirst}

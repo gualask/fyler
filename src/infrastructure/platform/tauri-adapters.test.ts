@@ -103,6 +103,7 @@ describe('focused native adapters', () => {
             edits: {},
             outputPath: '/tmp/output.pdf',
             imageFit: 'contain',
+            optimize: { preset: 'light' },
         });
         await tauriBatchCompression.pickSources('PDFs and images');
         await tauriBatchCompression.inspectSources(['/tmp/dropped.png']);
@@ -160,6 +161,7 @@ describe('focused native adapters', () => {
                         edits: {},
                         outputPath: '/tmp/output.pdf',
                         imageFit: 'contain',
+                        optimize: { preset: 'light' },
                     },
                 },
             },

@@ -4,7 +4,13 @@ import type { TranslationKey } from '@/shared/i18n';
 import { useTranslation } from '@/shared/i18n';
 import { Tooltip } from '@/shared/ui/feedback/tooltip';
 import { formatByteSize } from '@/shared/ui/format/byte-size';
-import type { BatchFileState, BatchSkipReason, BatchSource } from '../../model';
+import type {
+    BatchFailureReason,
+    BatchFileResult,
+    BatchFileState,
+    BatchSkipReason,
+    BatchSource,
+} from '../../model';
 import { BatchSourceThumbnail } from './BatchSourceThumbnail';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
@@ -25,6 +31,21 @@ const SKIP_LABELS = {
     protectedPdf: 'batch.skip.protectedPdf',
     digitallySignedPdf: 'batch.skip.digitallySignedPdf',
 } as const satisfies Record<BatchSkipReason, TranslationKey>;
+
+const FAILURE_LABELS = {
+    sourceUnreadable: 'batch.failure.sourceUnreadable',
+    sourceTooLarge: 'batch.failure.sourceTooLarge',
+    outputNotWritten: 'batch.failure.outputNotWritten',
+    compressionFailed: 'batch.failure.compressionFailed',
+    runFailed: 'batch.failure.runFailed',
+} as const satisfies Record<BatchFailureReason, TranslationKey>;
+
+/** Why a file did not come out, as the text to show; `null` when it came out or has not run. */
+function issueLabel(result: BatchFileResult | undefined): TranslationKey | null {
+    if (result?.skipReason) return SKIP_LABELS[result.skipReason];
+    if (result?.failureReason) return FAILURE_LABELS[result.failureReason];
+    return null;
+}
 
 const STATUS_STYLES: Record<BatchFileState, string> = {
     ready: 'bg-ui-surface-hover text-ui-text-secondary',
@@ -114,9 +135,8 @@ function ResultDetails({
     const outputBytes = source.result?.outputBytes;
     const outputDimensions = source.result?.outputDimensions;
     const reduction = reductionLabel(t, source);
-    const issue = source.result?.skipReason
-        ? t(SKIP_LABELS[source.result.skipReason])
-        : source.result?.message;
+    const issueKey = issueLabel(source.result);
+    const issue = issueKey ? t(issueKey) : null;
     const outputPath = source.result?.outputPath;
     const hasOutput = outputBytes !== undefined || outputDimensions !== undefined;
     const outputLine = hasOutput ? (

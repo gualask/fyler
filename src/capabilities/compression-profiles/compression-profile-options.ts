@@ -11,13 +11,16 @@ export const COMPRESSION_PRESET_VALUES = [
 export const JPEG_QUALITY_VALUES = [95, 92, 90, 85] as const;
 export type JpegQualityValue = (typeof JPEG_QUALITY_VALUES)[number];
 
-export const OPTIONAL_JPEG_QUALITY_OPTIONS = [
-    { id: 'off', value: undefined },
-    ...JPEG_QUALITY_VALUES.map((value) => ({
-        id: String(value) as `${JpegQualityValue}`,
-        value,
-    })),
-] satisfies readonly { id: 'off' | `${JpegQualityValue}`; value: JpegQualityValue | undefined }[];
+/** The quality every workflow starts from: the one automatic compression uses. */
+export const DEFAULT_JPEG_QUALITY = 92 satisfies JpegQualityValue;
+
+/**
+ * The quality to ask for when pages are exported: none for the default one. That leaves the
+ * compression automatic, so an image that needs no change stays as it is.
+ */
+export function explicitJpegQuality(quality: JpegQualityValue): JpegQualityValue | undefined {
+    return quality === DEFAULT_JPEG_QUALITY ? undefined : quality;
+}
 
 export const COMPRESSION_PRESET_LABELS = {
     original: 'compression.presets.original',

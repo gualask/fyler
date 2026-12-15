@@ -3,6 +3,7 @@ import type { DiagnosticsSnapshot } from '@/shared/diagnostics';
 import { getDiagnosticMetadataEntries } from '@/shared/diagnostics/diagnostics.metadata';
 import { useTranslation } from '@/shared/i18n';
 import { SummaryRow } from '../SummaryRow';
+import { WorkflowContentRows, WorkflowOutputRows } from './WorkflowSessionRows';
 
 function SupportDetailsGroup({ title, children }: { title: string; children: ReactNode }) {
     return (
@@ -70,6 +71,7 @@ export function SupportReportSections({
     recentEvents: DiagnosticsSnapshot['recentEvents'];
 }) {
     const { t } = useTranslation();
+    const { workflow } = snapshot.session;
 
     return (
         <div className="space-y-4">
@@ -97,14 +99,7 @@ export function SupportReportSections({
                         label={t('support.dialog.alwaysOnTop')}
                         value={snapshot.session.alwaysOnTop ? t('support.on') : t('support.off')}
                     />
-                    <SummaryRow
-                        label={t('support.dialog.fileCount')}
-                        value={snapshot.session.fileCount}
-                    />
-                    <SummaryRow
-                        label={t('support.dialog.finalPageCount')}
-                        value={snapshot.session.finalPageCount}
-                    />
+                    <WorkflowContentRows workflow={workflow} />
                 </SupportDetailsGroup>
 
                 <SupportDetailsGroup title={t('support.dialog.preferences')}>
@@ -118,25 +113,11 @@ export function SupportReportSections({
                     />
                 </SupportDetailsGroup>
 
-                <SupportDetailsGroup title={t('support.dialog.outputSettings')}>
-                    <SummaryRow
-                        label={t('support.dialog.optimizationPreset')}
-                        value={snapshot.session.optimizationPreset}
-                        wrapValue
-                    />
-                    <SummaryRow
-                        label={t('support.dialog.imageFit')}
-                        value={snapshot.session.imageFit}
-                    />
-                    <SummaryRow
-                        label={t('support.dialog.targetDpi')}
-                        value={snapshot.session.targetDpi ?? t('support.off')}
-                    />
-                    <SummaryRow
-                        label={t('support.dialog.jpegQuality')}
-                        value={snapshot.session.jpegQuality ?? t('support.auto')}
-                    />
-                </SupportDetailsGroup>
+                {workflow ? (
+                    <SupportDetailsGroup title={t('support.dialog.outputSettings')}>
+                        <WorkflowOutputRows workflow={workflow} />
+                    </SupportDetailsGroup>
+                ) : null}
             </section>
 
             <section className="space-y-2.5">

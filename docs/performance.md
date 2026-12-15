@@ -72,7 +72,7 @@ The plan step decides whether an image should be:
 This keeps expensive decode/resize/rewrite work off images that do not have a
 meaningful optimization path.
 
-Concrete thresholds live in `src-tauri/src/capabilities/pdf/optimization/plan.rs`; this document only
+Concrete thresholds live in `src-tauri/src/shared/pdf/optimization/plan.rs`; this document only
 owns the policy: skip resize/rewrite work unless the planner can make the output
 meaningfully smaller without reducing already layout-appropriate images.
 
@@ -106,13 +106,13 @@ output-size blowups for common photo inputs.
 ### Imported image display previews
 
 Imported images get an in-memory JPEG display preview during import. The backend stores those
-bytes in `src-tauri/src/infrastructure/source_registry/`. For an authorized image path that is not
-retained as an imported source, `get_image_preview` generates a bounded preview on demand. Both
-paths return JPEG bytes directly; MIME type and dimensions are fixed by the preview pipeline rather
-than sent as JSON metadata.
+bytes in the source registry (`src-tauri/src/modules/sources/application/registry.rs`). For an
+authorized image path that is not retained as an imported source, `get_image_preview` generates a
+bounded preview on demand. Both paths return JPEG bytes directly; MIME type and dimensions are
+fixed by the preview pipeline rather than sent as JSON metadata.
 
 The shared generator lives in
-`src-tauri/src/capabilities/raster_compression/preview.rs`. JPEG uses the
+`src-tauri/src/shared/raster_compression/preview.rs`. JPEG uses the
 decoder's native reduction before the exact resize, while WebP decodes directly
 to the requested size. Other formats use the generic bounded decoder. Every
 path produces an RGB JPEG preview, flattening transparency on white when needed.

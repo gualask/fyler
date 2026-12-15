@@ -1,5 +1,7 @@
 import { type RefObject, useCallback, useState } from 'react';
 
+import { DEFAULT_JPEG_QUALITY } from '@/capabilities/compression-profiles';
+import { toDiagnosticMessage, useDiagnostics } from '@/shared/diagnostics';
 import { useTranslation } from '@/shared/i18n';
 import {
     type CompositionCompressionPreset,
@@ -11,6 +13,7 @@ import {
 } from '../model';
 import type { PageCompositionNotifications } from './page-composition.port';
 import { type PageCompositionPort, usePageCompositionPort } from './page-composition.port';
+import type { RecordDiagnostic } from './page-composition-diagnostics';
 
 type ExportSettings = {
     outputFormat: CompositionOutputFormat;
@@ -18,17 +21,19 @@ type ExportSettings = {
     jpegQuality: CompositionJpegQuality;
 };
 
-async function runPageCompositionExport({
+export async function runPageCompositionExport({
     composition,
     settings,
     compositionPort,
     notifications,
+    record,
     t,
 }: {
     composition: PageComposition;
     settings: ExportSettings;
     compositionPort: PageCompositionPort;
     notifications: PageCompositionNotifications;
+    record: RecordDiagnostic;
     t: ReturnType<typeof useTranslation>['t'];
 }) {
     if (!canExportComposition(composition)) return;
@@ -42,6 +47,17 @@ async function runPageCompositionExport({
         );
         if (!outputPath || !notifications.beginPageComposition()) return;
         exportStarted = true;
+        record({
+            category: 'export',
+            severity: 'info',
+            message: 'Page composition export started',
+            metadata: {
+                outputFormat: settings.outputFormat,
+                preset: settings.preset,
+                jpegQuality: settings.jpegQuality,
+                layout: composition.layout,
+            },
+        });
         await compositionPort.exportComposition(
             toExportRequest(
                 composition,
@@ -51,8 +67,18 @@ async function runPageCompositionExport({
                 settings.jpegQuality,
             ),
         );
+        record({
+            category: 'export',
+            severity: 'info',
+            message: 'Page composition export completed',
+        });
         notifications.showExportCompleted();
     } catch (error) {
+        record({
+            category: 'export',
+            severity: 'error',
+            message: `Page composition export failed: ${toDiagnosticMessage(error)}`,
+        });
         notifications.showError(error);
     } finally {
         if (exportStarted) notifications.finishPageComposition();
@@ -64,9 +90,10 @@ export function usePageCompositionExport(
     notifications: PageCompositionNotifications,
 ) {
     const { t } = useTranslation();
+    const { record } = useDiagnostics();
     const compositionPort = usePageCompositionPort();
     const [preset, setPreset] = useState<CompositionCompressionPreset>('light');
-    const [jpegQuality, setJpegQuality] = useState<CompositionJpegQuality>(92);
+    const [jpegQuality, setJpegQuality] = useState<CompositionJpegQuality>(DEFAULT_JPEG_QUALITY);
     const [outputFormat, setOutputFormat] = useState<CompositionOutputFormat>('pdf');
 
     const exportComposition = useCallback(
@@ -76,9 +103,19 @@ export function usePageCompositionExport(
                 settings: { outputFormat, preset, jpegQuality },
                 compositionPort,
                 notifications,
+                record,
                 t,
             }),
-        [compositionPort, compositionRef, jpegQuality, notifications, outputFormat, preset, t],
+        [
+            compositionPort,
+            compositionRef,
+            jpegQuality,
+            notifications,
+            outputFormat,
+            preset,
+            record,
+            t,
+        ],
     );
 
     return {

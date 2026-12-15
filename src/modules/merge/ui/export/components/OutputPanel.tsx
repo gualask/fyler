@@ -1,7 +1,8 @@
 import { IconArrowsMinimize, IconChevronDown, IconPhoto } from '@tabler/icons-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
-import type { ImageFit, ImageOptimizationPreset } from '@/modules/merge/model';
+import type { JpegQualityValue } from '@/capabilities/compression-profiles';
+import type { BasicOptimizationPreset, ImageFit } from '@/modules/merge/model';
 import { useTranslation } from '@/shared/i18n';
 import { OptimizationSection } from './output-panel/OptimizationSection';
 import {
@@ -14,32 +15,25 @@ import './output-panel/output-panel.css';
 
 interface Props {
     imageFit: ImageFit;
-    jpegQuality?: number;
-    targetDpi?: number;
-    optimizationPreset: ImageOptimizationPreset;
+    jpegQuality: JpegQualityValue;
+    optimizationPreset: BasicOptimizationPreset;
     onImageFitChange: (v: ImageFit) => void;
-    onJpegQualityChange: (v: number | undefined) => void;
-    onTargetDpiChange: (v: number | undefined) => void;
-    onOptimizationPresetChange: (v: ImageOptimizationPreset) => void;
+    onJpegQualityChange: (v: JpegQualityValue) => void;
+    onOptimizationPresetChange: (v: BasicOptimizationPreset) => void;
 }
 
 export function OutputPanel({
     imageFit,
     jpegQuality,
-    targetDpi,
     optimizationPreset,
     onImageFitChange,
     onJpegQualityChange,
-    onTargetDpiChange,
     onOptimizationPresetChange,
 }: Props) {
     const { t } = useTranslation();
     const [open, setOpen] = useState(false);
 
-    const presetLabel =
-        optimizationPreset === 'custom'
-            ? t('outputPanel.customLong')
-            : t(OPTIMIZATION_PRESET_TRANSLATION_KEYS[optimizationPreset].label);
+    const presetLabel = t(OPTIMIZATION_PRESET_TRANSLATION_KEYS[optimizationPreset].label);
     const fitLabel = t(IMAGE_FIT_TRANSLATION_KEYS[imageFit]);
     const collapsedTitle = t('outputPanel.footerCollapsedTitle', {
         compression: presetLabel,
@@ -93,9 +87,7 @@ export function OutputPanel({
                             <OptimizationSection
                                 optimizationPreset={optimizationPreset}
                                 jpegQuality={jpegQuality}
-                                targetDpi={targetDpi}
                                 onJpegQualityChange={onJpegQualityChange}
-                                onTargetDpiChange={onTargetDpiChange}
                                 onOptimizationPresetChange={onOptimizationPresetChange}
                             />
 

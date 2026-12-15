@@ -1,14 +1,11 @@
-import { COMPRESSION_PRESET_LABELS } from '@/capabilities/compression-profiles';
-import type {
-    BasicOptimizationPreset,
-    ImageFit,
-    ImageOptimizationPreset,
-} from '@/modules/merge/model';
 import {
-    type JPEG_QUALITY_OPTIONS,
-    OPTIMIZATION_PRESETS,
-    type TARGET_DPI_OPTIONS,
-} from '@/modules/merge/model';
+    COMPRESSION_PRESET_LABELS,
+    JPEG_QUALITY_LABELS,
+    JPEG_QUALITY_VALUES,
+    type JpegQualityValue,
+} from '@/capabilities/compression-profiles';
+import type { BasicOptimizationPreset, ImageFit } from '@/modules/merge/model';
+import { OPTIMIZATION_PRESETS } from '@/modules/merge/model';
 import type { TranslationKey } from '@/shared/i18n';
 import type { SelectOption } from './SelectControl';
 
@@ -17,9 +14,7 @@ type PresetTranslationKeys = {
     description: TranslationKey;
 };
 
-type JpegQualityOptionId = (typeof JPEG_QUALITY_OPTIONS)[number]['id'];
-type TargetDpiOptionId = (typeof TARGET_DPI_OPTIONS)[number]['id'];
-type Translate = (key: TranslationKey) => string;
+type Translate = (key: TranslationKey, params?: Record<string, string | number>) => string;
 
 const IMAGE_FIT_ORDER: ImageFit[] = ['contain', 'fit', 'cover'];
 
@@ -48,21 +43,6 @@ export const OPTIMIZATION_PRESET_TRANSLATION_KEYS = {
     },
 } as const satisfies Record<BasicOptimizationPreset, PresetTranslationKeys>;
 
-export const JPEG_QUALITY_DESCRIPTION_KEYS = {
-    off: 'tooltips.jpegDescriptions.off',
-    '95': 'tooltips.jpegDescriptions.95',
-    '92': 'tooltips.jpegDescriptions.92',
-    '90': 'tooltips.jpegDescriptions.90',
-    '85': 'tooltips.jpegDescriptions.85',
-} as const satisfies Record<JpegQualityOptionId, TranslationKey>;
-
-export const TARGET_DPI_DESCRIPTION_KEYS = {
-    off: 'tooltips.dpiDescriptions.off',
-    '220': 'tooltips.dpiDescriptions.220',
-    '170': 'tooltips.dpiDescriptions.170',
-    '120': 'tooltips.dpiDescriptions.120',
-} as const satisfies Record<TargetDpiOptionId, TranslationKey>;
-
 /** Builds translated options for the Image Fit toggle group (stable order). */
 export function buildImageFitOptions(t: Translate): SelectOption<ImageFit>[] {
     return IMAGE_FIT_ORDER.map((value) => ({
@@ -72,15 +52,17 @@ export function buildImageFitOptions(t: Translate): SelectOption<ImageFit>[] {
 }
 
 /** Builds optimization preset options for the preset select. */
-export function buildPresetSelectOptions(
-    t: Translate,
-    customLabel: string,
-): SelectOption<ImageOptimizationPreset>[] {
-    const baseOptions: SelectOption<ImageOptimizationPreset>[] = OPTIMIZATION_PRESETS.map(
-        ({ value }) => ({
-            value,
-            label: t(OPTIMIZATION_PRESET_TRANSLATION_KEYS[value].label),
-        }),
-    );
-    return [...baseOptions, { value: 'custom', label: customLabel }];
+export function buildPresetSelectOptions(t: Translate): SelectOption<BasicOptimizationPreset>[] {
+    return OPTIMIZATION_PRESETS.map((value) => ({
+        value,
+        label: t(OPTIMIZATION_PRESET_TRANSLATION_KEYS[value].label),
+    }));
+}
+
+/** Builds the JPEG quality options, the same ones every workflow offers. */
+export function buildJpegQualityOptions(t: Translate): SelectOption<`${JpegQualityValue}`>[] {
+    return JPEG_QUALITY_VALUES.map((quality) => ({
+        value: `${quality}` as const,
+        label: t(JPEG_QUALITY_LABELS[quality], { quality }),
+    }));
 }

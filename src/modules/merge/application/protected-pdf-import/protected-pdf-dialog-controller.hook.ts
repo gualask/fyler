@@ -1,14 +1,11 @@
 import { type Dispatch, type SetStateAction, useCallback } from 'react';
+import type { PasswordDialogError } from '@/capabilities/document-sources/protected-pdf-password-dialog';
 import {
     CLOSED_DIALOG,
     openedDialog,
     type ProtectedPdfPasswordDialogData,
 } from './protected-pdf-dialog-state';
-import {
-    type PasswordDialogError,
-    type PendingPasswordImport,
-    resolvedImportFiles,
-} from './protected-pdf-import.logic';
+import { type PendingPasswordImport, resolvedImportFiles } from './protected-pdf-import.logic';
 import type { PendingPasswordImportRef, UnlockInFlightRef } from './protected-pdf-import.refs';
 
 export type ShowCurrentPasswordImport = (

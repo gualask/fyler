@@ -2,9 +2,8 @@ use std::fs;
 
 use image::{GenericImageView, ImageFormat, RgbImage, RgbaImage};
 
-use super::super::{files_from_paths, image_preview, image_preview_for_path, SourceLifecycle};
-use super::temp_path;
-use crate::infrastructure::source_registry::SourceRegistry;
+use super::super::application::{image_preview, image_preview_for_path, SourceRegistry};
+use super::{files_from_paths, temp_path};
 
 #[test]
 fn image_import_generates_compressed_display_preview() -> anyhow::Result<()> {
@@ -54,8 +53,7 @@ fn path_preview_honors_small_requested_long_side_without_registry_retention() ->
     let image_path = temp_path("small-path-preview", "png");
     RgbImage::new(3200, 800).save_with_format(&image_path, ImageFormat::Png)?;
 
-    let registry = SourceRegistry::default();
-    let preview = image_preview_for_path(&registry, &image_path.to_string_lossy(), 96)?;
+    let preview = image_preview_for_path(&image_path.to_string_lossy(), 96)?;
     let decoded = image::load_from_memory(&preview)?;
 
     assert_eq!(decoded.dimensions(), (96, 24));

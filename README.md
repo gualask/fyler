@@ -35,7 +35,7 @@ Available for macOS, Windows, and Linux.
 - Import password-protected PDFs by entering their password locally.
 - Select full PDFs or exact page ranges such as `1-3,5,8`.
 - Reorder, rotate, preview, and remove pages without changing the source files.
-- Choose an optimization preset or tune image compression before export.
+- Choose an optimization preset and a JPEG quality before export.
 
 <p align="center">
   <img src="docs/assets/fyler-create-pdf.png" alt="Create a PDF workspace with PDF pages and an image arranged into a final document" width="900" />

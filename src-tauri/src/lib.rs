@@ -1,9 +1,6 @@
 //! Fyler's native backend (Tauri).
 
 mod bootstrap;
-mod capabilities;
-mod infrastructure;
-mod interfaces;
 mod modules;
 mod shared;
 

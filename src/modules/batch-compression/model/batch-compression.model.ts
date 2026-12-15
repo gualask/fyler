@@ -1,7 +1,9 @@
+import { DEFAULT_JPEG_QUALITY } from '@/capabilities/compression-profiles';
 import type {
     BatchCompressionResult,
     BatchCompressionSettings,
     BatchFileResult,
+    BatchImageFormat,
     BatchSource,
     BatchSourceKind,
     BatchSummary,
@@ -12,7 +14,7 @@ import type {
 export const DEFAULT_BATCH_SETTINGS: BatchCompressionSettings = {
     preset: 'balanced',
     imageOutputMode: 'convertToJpeg',
-    jpegQuality: 92,
+    jpegQuality: DEFAULT_JPEG_QUALITY,
     jpegBackground: [255, 255, 255],
 };
 
@@ -44,12 +46,18 @@ export type BatchWorkspaceAction =
     | {
           type: 'runFailed';
           sourceIds: string[];
-          message: string;
           settings: BatchCompressionSettings;
       };
 
 const PDF_EXTENSIONS = new Set(['pdf']);
-const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'bmp']);
+/** The format an image's name claims: it stands in until the backend reports the real one. */
+const IMAGE_FORMAT_BY_EXTENSION: Readonly<Record<string, BatchImageFormat>> = {
+    jpg: 'jpeg',
+    jpeg: 'jpeg',
+    png: 'png',
+    webp: 'webP',
+    bmp: 'bmp',
+};
 export const BATCH_IMAGE_PREVIEW_LONG_SIDE = 96;
 
 function extensionFromName(name: string): string {
@@ -59,7 +67,7 @@ function extensionFromName(name: string): string {
 
 function sourceKind(extension: string): BatchSourceKind {
     if (PDF_EXTENSIONS.has(extension)) return 'pdf';
-    if (IMAGE_EXTENSIONS.has(extension)) return 'image';
+    if (Object.hasOwn(IMAGE_FORMAT_BY_EXTENSION, extension)) return 'image';
     return 'unsupported';
 }
 
@@ -78,8 +86,8 @@ export function createBatchSources(
             id: createId(),
             path: source.path,
             name: source.name,
-            extension,
             kind: sourceKind(extension),
+            imageFormat: source.imageFormat ?? IMAGE_FORMAT_BY_EXTENSION[extension],
             pickedOriginalBytes: source.originalBytes,
             originalDimensions: source.originalDimensions,
             pageCount: source.pageCount,
@@ -90,12 +98,14 @@ export function createBatchSources(
 }
 
 function outputsJpeg(source: BatchSource, settings: BatchCompressionSettings): boolean {
-    if (settings.imageOutputMode === 'convertToJpeg') return true;
-    return source.extension === 'jpg' || source.extension === 'jpeg';
+    return settings.imageOutputMode === 'convertToJpeg' || source.imageFormat === 'jpeg';
 }
 
 function backgroundIsRelevant(source: BatchSource, settings: BatchCompressionSettings): boolean {
-    return outputsJpeg(source, settings) && ['png', 'webp'].includes(source.extension);
+    return (
+        outputsJpeg(source, settings) &&
+        (source.imageFormat === 'png' || source.imageFormat === 'webP')
+    );
 }
 
 function skipFingerprint(result: BatchFileResult | undefined): string | undefined {
@@ -200,7 +210,6 @@ function completedSource(
 function failedSources(
     sources: BatchSource[],
     sourceIds: string[],
-    message: string,
     settings: BatchCompressionSettings,
 ): BatchSource[] {
     const failed = new Set(sourceIds);
@@ -213,7 +222,7 @@ function failedSources(
                       sourceId: source.id,
                       sourcePath: source.path,
                       status: 'failed',
-                      message,
+                      failureReason: 'runFailed',
                   },
                   completedFingerprint: settingsFingerprint(
                       { ...source, result: undefined },
@@ -289,12 +298,7 @@ export function batchWorkspaceReducer(
                 ...state,
                 isRunning: false,
                 runProgress: null,
-                sources: failedSources(
-                    state.sources,
-                    action.sourceIds,
-                    action.message,
-                    action.settings,
-                ),
+                sources: failedSources(state.sources, action.sourceIds, action.settings),
             };
     }
 }

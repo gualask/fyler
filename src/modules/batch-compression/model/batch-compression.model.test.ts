@@ -117,6 +117,34 @@ describe('batch compression settings fingerprints', () => {
         assert.notEqual(settingsFingerprint(png, base), settingsFingerprint(png, changed));
         assert.equal(settingsFingerprint(jpeg, base), settingsFingerprint(jpeg, changed));
     });
+
+    test('the settings that matter follow the format the image holds, not its name', () => {
+        const [misnamed] = createBatchSources(
+            [
+                {
+                    name: 'scan.jpg',
+                    path: '/source/scan.jpg',
+                    originalBytes: 1_000,
+                    imageFormat: 'png',
+                },
+            ],
+            new Set(),
+            () => 'scan',
+        );
+        const convert = { ...DEFAULT_BATCH_SETTINGS, imageOutputMode: 'convertToJpeg' as const };
+        const darker = { ...convert, jpegBackground: [0, 0, 0] as [number, number, number] };
+        const keep = { ...DEFAULT_BATCH_SETTINGS, imageOutputMode: 'keepSourceFormat' as const };
+        const otherQuality = { ...keep, jpegQuality: 85 as const };
+
+        assert.notEqual(
+            settingsFingerprint(misnamed, convert),
+            settingsFingerprint(misnamed, darker),
+        );
+        assert.equal(
+            settingsFingerprint(misnamed, keep),
+            settingsFingerprint(misnamed, otherQuality),
+        );
+    });
 });
 
 describe('batch workspace reducer', () => {
@@ -154,7 +182,6 @@ describe('batch workspace reducer', () => {
         const failed = batchWorkspaceReducer(progressed, {
             type: 'runFailed',
             sourceIds: [first.id, second.id],
-            message: 'The compression service stopped',
             settings: DEFAULT_BATCH_SETTINGS,
         });
 
@@ -163,6 +190,12 @@ describe('batch workspace reducer', () => {
             failed.sources.map((item) => item.state),
             ['compressed', 'failed'],
         );
+        assert.deepEqual(failed.sources[1].result, {
+            sourceId: second.id,
+            sourcePath: second.path,
+            status: 'failed',
+            failureReason: 'runFailed',
+        });
     });
 
     test('marks only sources affected by a settings change and restores them when reverted', () => {
@@ -271,7 +304,6 @@ describe('batch workspace reducer', () => {
             {
                 type: 'runFailed',
                 sourceIds: [png.id],
-                message: 'The compression service stopped',
                 settings,
             },
         );

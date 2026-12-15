@@ -15,9 +15,7 @@ export type BatchFileCompletedEvent = {
 };
 
 export type BatchFileDragEvent =
-    | { type: 'enter' | 'over' }
-    | { type: 'drop'; paths: string[] }
-    | { type: 'leave' };
+    { type: 'enter' | 'over' } | { type: 'drop'; paths: string[] } | { type: 'leave' };
 
 export interface BatchCompressionPort {
     pickSources(filterLabel: string): Promise<PickedBatchSource[]>;

@@ -217,12 +217,11 @@ function useBatchRun({
                     metadata: { ...result.summary },
                 });
             } catch (error) {
-                const message = toDiagnosticMessage(error);
-                dispatch({ type: 'runFailed', sourceIds, message, settings });
+                dispatch({ type: 'runFailed', sourceIds, settings });
                 record({
                     category: 'export',
                     severity: 'error',
-                    message: `Batch compression failed: ${message}`,
+                    message: `Batch compression failed: ${toDiagnosticMessage(error)}`,
                 });
                 notifications.showError(error);
             }

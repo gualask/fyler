@@ -41,10 +41,9 @@ export async function rasterizePdfPage(
     if (!Number.isInteger(pageNum) || pageNum < 1 || pageNum > pdfDocument.numPages) {
         throw new Error('PDF page is outside the available range');
     }
-    const page = await pdfDocument.getPage(pageNum);
-    const viewport = page.getViewport({ scale: 1, rotation: page.rotate });
+    const { pdfPageViewport, renderPdfPage } = await import('@/infrastructure/pdfjs/render');
+    const viewport = pdfPageViewport(await pdfDocument.getPage(pageNum), 1);
     const size = requiredPdfRasterSize(viewport.width / viewport.height);
-    const { renderPdfPage } = await import('@/infrastructure/pdfjs/render');
-    const { blob } = await renderPdfPage(pdfDocument, pageNum, size.width, 0.92, page.rotate, 1);
+    const { blob } = await renderPdfPage(pdfDocument, pageNum, size.width, 0.92, 0, 1);
     return new Uint8Array(await blob.arrayBuffer());
 }

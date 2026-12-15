@@ -16,6 +16,7 @@ export function SelectControl<T extends string>({
     className,
     options,
     value,
+    disabled,
     onChange,
 }: {
     label?: string;
@@ -24,6 +25,7 @@ export function SelectControl<T extends string>({
     className?: string;
     options: SelectOption<T>[];
     value: T;
+    disabled?: boolean;
     onChange: (v: T) => void;
 }) {
     const { t } = useTranslation();
@@ -51,6 +53,7 @@ export function SelectControl<T extends string>({
                 aria-labelledby={labelId}
                 className="select-base"
                 value={value}
+                disabled={disabled}
                 onChange={(event) => onChange(event.target.value as T)}
             >
                 {options.map((opt) => (

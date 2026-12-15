@@ -1,21 +1,5 @@
-import type { PasswordProtectedFile } from '@/capabilities/document-sources';
-import type { PasswordDialogError, PendingPasswordImport } from './protected-pdf-import.logic';
-
-export type ProtectedPdfPasswordDialogState = {
-    open: boolean;
-    file: PasswordProtectedFile | null;
-    currentIndex: number;
-    totalCount: number;
-    password: string;
-    error: PasswordDialogError | null;
-    isChecking: boolean;
-    tryForRemaining: boolean;
-    onPasswordChange: (password: string) => void;
-    onTryForRemainingChange: (value: boolean) => void;
-    onSubmit: () => void;
-    onSkipCurrent: () => void;
-    onSkipAll: () => void;
-};
+import type { ProtectedPdfPasswordDialogState } from '@/capabilities/document-sources/protected-pdf-password-dialog';
+import type { PendingPasswordImport } from './protected-pdf-import.logic';
 
 export type ProtectedPdfPasswordDialogData = Omit<
     ProtectedPdfPasswordDialogState,

@@ -1,8 +1,9 @@
 import type { PasswordProtectedFile, SourceFile } from '@/capabilities/document-sources';
+import {
+    passwordDialogError,
+    unlockFailureSeverity,
+} from '@/capabilities/document-sources/protected-pdf-password-dialog';
 import type { DiagnosticEntry } from '@/shared/diagnostics';
-import { parseAppErrorPayload } from '@/shared/errors';
-
-export type PasswordDialogError = 'invalid-password' | 'previous-password-failed' | 'unlock-failed';
 
 export type PendingPasswordImport = {
     baseFiles: SourceFile[];
@@ -30,14 +31,6 @@ export type PasswordSubmission = {
     password: string;
     tryForRemaining: boolean;
 };
-
-export function passwordDialogError(
-    error: unknown,
-): Exclude<PasswordDialogError, 'previous-password-failed'> {
-    return parseAppErrorPayload(error)?.code === 'invalid_pdf_password'
-        ? 'invalid-password'
-        : 'unlock-failed';
-}
 
 export function appendUnlockedFile(pending: PendingPasswordImport, source: SourceFile) {
     pending.unlockedFiles.push(source);
@@ -77,7 +70,7 @@ export function skipCurrentPasswordFile(pending: PendingPasswordImport) {
 function recordSavedPasswordFailure(record: RecordDiagnostic, error: unknown) {
     record({
         category: 'files',
-        severity: passwordDialogError(error) === 'invalid-password' ? 'warn' : 'error',
+        severity: unlockFailureSeverity(passwordDialogError(error)),
         message: 'Saved PDF password did not unlock protected PDF',
     });
 }

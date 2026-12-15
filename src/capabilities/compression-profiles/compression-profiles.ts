@@ -1,21 +1,7 @@
-export type BasicCompressionPreset = 'original' | 'light' | 'balanced' | 'compact';
+/**
+ * Every named preset, in the order a workflow offers them. The native policy decides what each
+ * one does.
+ */
+export const BASIC_COMPRESSION_PRESETS = ['original', 'light', 'balanced', 'compact'] as const;
 
-export type CompressionProfile = {
-    value: BasicCompressionPreset;
-    jpegQuality?: number;
-    targetDpi?: number;
-};
-
-/** Display values for named profiles. Native policy remains authoritative at export time. */
-export const COMPRESSION_PROFILES: readonly CompressionProfile[] = [
-    { value: 'original' },
-    { value: 'light', jpegQuality: 92, targetDpi: 220 },
-    { value: 'balanced', jpegQuality: 92, targetDpi: 170 },
-    { value: 'compact', jpegQuality: 92, targetDpi: 120 },
-];
-
-export function getCompressionProfile(preset: BasicCompressionPreset): CompressionProfile {
-    const found = COMPRESSION_PROFILES.find((candidate) => candidate.value === preset);
-    if (!found) throw new Error(`Unsupported preset: ${preset}`);
-    return { ...found };
-}
+export type BasicCompressionPreset = (typeof BASIC_COMPRESSION_PRESETS)[number];

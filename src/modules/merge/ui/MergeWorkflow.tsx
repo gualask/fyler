@@ -1,13 +1,13 @@
 import { type ReactNode, useEffect, useState } from 'react';
+import { ProtectedPdfPasswordDialog } from '@/capabilities/document-sources/protected-pdf-password-dialog';
 import { PdfCacheProvider } from '@/infrastructure/pdfjs';
 import { useAddFilesAction, useExportAction, useWorkspace } from '@/modules/merge/application';
-import { useOptimize, WorkspaceStoreProvider } from '@/modules/merge/model';
-import type { MergeDiagnosticsSnapshot } from '@/shared/contracts/merge-diagnostics';
+import { presetTakesJpegQuality, useOptimize, WorkspaceStoreProvider } from '@/modules/merge/model';
+import type { MergeSessionDiagnostics } from '@/shared/contracts/workflow-diagnostics';
 import type { MergeNotificationsApi } from '../application/notifications.port';
 import { MergeExitDialog } from './MergeExitDialog';
 import { MergeWorkflowOverlays } from './MergeWorkflowOverlays';
 import { useTutorial, useTutorialFilesAddedHandler } from './tutorial';
-import { ProtectedPdfPasswordDialog } from './workspace';
 import { MainAppView } from './workspace/MainAppView';
 
 type MergeWorkflowSettings = {
@@ -18,7 +18,7 @@ type MergeWorkflowContentProps = {
     notifications: MergeNotificationsApi;
     settings: MergeWorkflowSettings;
     onReportBug: () => void;
-    onDiagnosticsChange?: (snapshot: MergeDiagnosticsSnapshot) => void;
+    onDiagnosticsChange?: (snapshot: MergeSessionDiagnostics) => void;
     renderAlwaysOnTopControl: () => ReactNode;
     renderProgressOverlay: () => ReactNode;
     onExit: () => void;
@@ -123,23 +123,23 @@ function useMergeExit(workspace: WorkspaceState, onExit: () => void) {
 
 function useMergeDiagnostics(
     runtime: MergeWorkflowRuntime,
-    onDiagnosticsChange?: (snapshot: MergeDiagnosticsSnapshot) => void,
+    onDiagnosticsChange?: (snapshot: MergeSessionDiagnostics) => void,
 ) {
+    const { imageFit, jpegQuality, optimizationPreset } = runtime.optimize;
     useEffect(() => {
         onDiagnosticsChange?.({
+            workflow: 'merge',
             fileCount: runtime.workspace.files.length,
             finalPageCount: runtime.workspace.finalPages.length,
-            optimizationPreset: runtime.optimize.optimizationPreset,
-            imageFit: runtime.optimize.imageFit,
-            targetDpi: runtime.optimize.targetDpi,
-            jpegQuality: runtime.optimize.jpegQuality,
+            optimizationPreset,
+            imageFit,
+            jpegQuality: presetTakesJpegQuality(optimizationPreset) ? jpegQuality : undefined,
         });
     }, [
         onDiagnosticsChange,
-        runtime.optimize.imageFit,
-        runtime.optimize.jpegQuality,
-        runtime.optimize.optimizationPreset,
-        runtime.optimize.targetDpi,
+        imageFit,
+        jpegQuality,
+        optimizationPreset,
         runtime.workspace.files.length,
         runtime.workspace.finalPages.length,
     ]);

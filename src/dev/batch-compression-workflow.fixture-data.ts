@@ -66,7 +66,7 @@ export function fixtureResults(sources: BatchSource[], issues: boolean): BatchFi
                 sourceId: source.id,
                 sourcePath: source.path,
                 status: 'failed',
-                message: 'The output file could not be written.',
+                failureReason: 'outputNotWritten',
                 originalBytes: source.pickedOriginalBytes,
             };
         }

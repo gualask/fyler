@@ -1,8 +1,5 @@
 export type MergeProgressPhase =
-    | 'preparing-documents'
-    | 'merging-pages'
-    | 'optimizing-images'
-    | 'saving';
+    'preparing-documents' | 'merging-pages' | 'optimizing-images' | 'saving';
 
 export type PageCompositionProgressPhase = 'validating' | 'composing' | 'saving';
 

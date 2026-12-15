@@ -18,19 +18,11 @@ pub(crate) const OPERATION_PROGRESS_EVENT: &str = "operation-progress";
 impl OperationProgressEnvelope {
     pub(crate) const VERSION: u8 = 1;
 
-    pub(crate) const fn merge(phase: &'static str, percentage: u8) -> Self {
+    /// The envelope of one progress step; each workflow passes its own operation name.
+    pub(crate) const fn new(operation: &'static str, phase: &'static str, percentage: u8) -> Self {
         Self {
             version: Self::VERSION,
-            operation: "merge",
-            phase,
-            percentage,
-        }
-    }
-
-    pub(crate) const fn page_composition(phase: &'static str, percentage: u8) -> Self {
-        Self {
-            version: Self::VERSION,
-            operation: "page-composition",
+            operation,
             phase,
             percentage,
         }
@@ -42,30 +34,16 @@ mod tests {
     use super::OperationProgressEnvelope;
 
     #[test]
-    fn serializes_the_versioned_merge_envelope() {
-        let payload = OperationProgressEnvelope::merge("merging-pages", 42);
+    fn serializes_the_versioned_envelope_with_the_operation_it_is_given() {
+        let payload = OperationProgressEnvelope::new("some-operation", "some-phase", 42);
 
         assert_eq!(
             serde_json::to_value(payload).expect("progress envelope should serialize"),
             serde_json::json!({
                 "version": 1,
-                "operation": "merge",
-                "phase": "merging-pages",
+                "operation": "some-operation",
+                "phase": "some-phase",
                 "percentage": 42,
-            })
-        );
-    }
-
-    #[test]
-    fn serializes_page_composition_without_merge_phases() {
-        let payload = OperationProgressEnvelope::page_composition("composing", 55);
-        assert_eq!(
-            serde_json::to_value(payload).unwrap(),
-            serde_json::json!({
-                "version": 1,
-                "operation": "page-composition",
-                "phase": "composing",
-                "percentage": 55,
             })
         );
     }

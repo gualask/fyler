@@ -13,7 +13,7 @@ export function buildMergeRequest(
     edits: Record<string, FileEdits>,
     outputPath: string,
     imageFit: ImageFit,
-    optimize?: OptimizeOptions,
+    optimize: OptimizeOptions,
 ): MergeRequest {
     const pages: ExportItem[] = finalPages.map((page) =>
         page.kind === 'pdf'

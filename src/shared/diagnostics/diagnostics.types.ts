@@ -1,3 +1,5 @@
+import type { WorkflowSessionDiagnostics } from '@/shared/contracts/workflow-diagnostics';
+
 type DiagnosticSeverity = 'info' | 'warn' | 'error';
 type DiagnosticCategory = 'app' | 'files' | 'export' | 'support' | 'update';
 
@@ -29,12 +31,8 @@ export interface DiagnosticsSnapshot {
     };
     session: {
         alwaysOnTop: boolean;
-        fileCount: number;
-        finalPageCount: number;
-        optimizationPreset: string;
-        imageFit: string;
-        targetDpi: number | null;
-        jpegQuality: number | null;
+        /** The workflow the user is in, with its own data; `null` on the home screen. */
+        workflow: WorkflowSessionDiagnostics | null;
     };
     recentEvents: DiagnosticEntry[];
 }

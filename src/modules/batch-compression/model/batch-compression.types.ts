@@ -1,21 +1,20 @@
 import type { CompressionPresetValue, JpegQualityValue } from '@/capabilities/compression-profiles';
 
 export type BatchSourceKind = 'pdf' | 'image' | 'unsupported';
+export type BatchImageFormat = 'jpeg' | 'png' | 'webP' | 'bmp';
 type BatchImageOutputMode = 'convertToJpeg' | 'keepSourceFormat';
 export type BatchFileState =
-    | 'ready'
-    | 'running'
-    | 'compressed'
-    | 'alreadyOptimized'
-    | 'skipped'
-    | 'failed'
-    | 'needsUpdate';
+    'ready' | 'running' | 'compressed' | 'alreadyOptimized' | 'skipped' | 'failed' | 'needsUpdate';
 
 export type BatchSkipReason =
-    | 'unsupportedFormat'
-    | 'animatedWebP'
-    | 'protectedPdf'
-    | 'digitallySignedPdf';
+    'unsupportedFormat' | 'animatedWebP' | 'protectedPdf' | 'digitallySignedPdf';
+
+/**
+ * Why a file did not come out. The backend names the reasons of a single file; `runFailed` is set
+ * here, on every file still running when the whole run fails.
+ */
+export type BatchFailureReason =
+    'sourceUnreadable' | 'sourceTooLarge' | 'outputNotWritten' | 'compressionFailed' | 'runFailed';
 
 type PixelDimensions = { width: number; height: number };
 
@@ -30,6 +29,8 @@ export type PickedBatchSource = {
     path: string;
     name: string;
     originalBytes: number;
+    /** The format an image really holds, read from its content by the backend. */
+    imageFormat?: BatchImageFormat;
     originalDimensions?: PixelDimensions;
     pageCount?: number;
 };
@@ -40,7 +41,7 @@ export type BatchFileResult = {
     outputPath?: string;
     status: 'compressed' | 'alreadyOptimized' | 'skipped' | 'failed';
     skipReason?: BatchSkipReason;
-    message?: string;
+    failureReason?: BatchFailureReason;
     originalBytes?: number;
     outputBytes?: number;
     originalDimensions?: PixelDimensions;
@@ -77,8 +78,8 @@ export type BatchSource = {
     id: string;
     path: string;
     name: string;
-    extension: string;
     kind: BatchSourceKind;
+    imageFormat?: BatchImageFormat;
     pickedOriginalBytes: number;
     originalDimensions?: PixelDimensions;
     pageCount?: number;

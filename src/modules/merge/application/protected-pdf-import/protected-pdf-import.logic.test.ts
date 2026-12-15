@@ -4,7 +4,6 @@ import type { PasswordProtectedFile, SourceFile } from '@/capabilities/document-
 import {
     currentPasswordImport,
     type PendingPasswordImport,
-    passwordDialogError,
     passwordSubmissionFromDialog,
     resolvedImportFiles,
     skipCurrentPasswordFile,
@@ -110,12 +109,4 @@ test('unlocks remaining protected files with a reused password and keeps failure
         ['locked-c.pdf'],
     );
     assert.deepEqual(diagnostics, [{ severity: 'warn', metadata: undefined }]);
-});
-
-test('classifies invalid password payloads separately from generic unlock failures', () => {
-    assert.equal(
-        passwordDialogError(JSON.stringify({ code: 'invalid_pdf_password' })),
-        'invalid-password',
-    );
-    assert.equal(passwordDialogError(new Error('native bridge failed')), 'unlock-failed');
 });

@@ -13,8 +13,8 @@ test('maps ordered final pages and merge options without changing edit identity'
     };
 
     const request = buildMergeRequest(finalPages, edits, '/tmp/out.pdf', 'contain', {
+        preset: 'balanced',
         jpegQuality: 90,
-        targetDpi: 170,
     });
 
     assert.deepEqual(request.pages, [
@@ -24,7 +24,7 @@ test('maps ordered final pages and merge options without changing edit identity'
     assert.equal(request.edits, edits);
     assert.equal(request.outputPath, '/tmp/out.pdf');
     assert.equal(request.imageFit, 'contain');
-    assert.deepEqual(request.optimize, { jpegQuality: 90, targetDpi: 170 });
+    assert.deepEqual(request.optimize, { preset: 'balanced', jpegQuality: 90 });
 });
 
 test('preserves named preset identity for native policy resolution', () => {

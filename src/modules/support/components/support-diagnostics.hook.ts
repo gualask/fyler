@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { WorkflowSessionDiagnostics } from '@/shared/contracts/workflow-diagnostics';
 import {
     type AppMetadata,
     type DiagnosticEntry,
@@ -24,12 +25,8 @@ type RecordDiagnostic = (entry: Omit<DiagnosticEntry, 'id' | 'timestamp'>) => vo
 interface Params {
     isDark: boolean;
     isAlwaysOnTop: boolean;
-    fileCount: number;
-    finalPageCount: number;
-    optimizationPreset: string;
-    imageFit: string;
-    targetDpi?: number;
-    jpegQuality?: number;
+    /** What the open workflow published about itself; `null` on the home screen. */
+    workflow: WorkflowSessionDiagnostics | null;
 }
 
 type SnapshotOptions = Params & {
@@ -70,12 +67,7 @@ function buildDiagnosticsSnapshot({
     locale,
     isDark,
     isAlwaysOnTop,
-    fileCount,
-    finalPageCount,
-    optimizationPreset,
-    imageFit,
-    targetDpi,
-    jpegQuality,
+    workflow,
 }: SnapshotOptions): DiagnosticsSnapshot {
     return {
         generatedAt: new Date().toISOString(),
@@ -86,12 +78,7 @@ function buildDiagnosticsSnapshot({
         },
         session: {
             alwaysOnTop: isAlwaysOnTop,
-            fileCount,
-            finalPageCount,
-            optimizationPreset,
-            imageFit,
-            targetDpi: targetDpi ?? null,
-            jpegQuality: jpegQuality ?? null,
+            workflow,
         },
         recentEvents: entries,
     };
@@ -175,16 +162,7 @@ async function openGitHubIssueTarget(
  *
  * This hook also records notable events into the diagnostics stream.
  */
-export function useSupportDiagnostics({
-    isDark,
-    isAlwaysOnTop,
-    fileCount,
-    finalPageCount,
-    optimizationPreset,
-    imageFit,
-    targetDpi,
-    jpegQuality,
-}: Params) {
+export function useSupportDiagnostics({ isDark, isAlwaysOnTop, workflow }: Params) {
     const { locale } = useTranslation();
     const { entries, record } = useDiagnostics();
     const [isSupportDialogOpen, setIsSupportDialogOpen] = useState(false);
@@ -199,26 +177,9 @@ export function useSupportDiagnostics({
                 locale,
                 isDark,
                 isAlwaysOnTop,
-                fileCount,
-                finalPageCount,
-                optimizationPreset,
-                imageFit,
-                targetDpi,
-                jpegQuality,
+                workflow,
             }),
-        [
-            appMetadata,
-            entries,
-            fileCount,
-            finalPageCount,
-            imageFit,
-            isAlwaysOnTop,
-            isDark,
-            jpegQuality,
-            locale,
-            optimizationPreset,
-            targetDpi,
-        ],
+        [appMetadata, entries, isAlwaysOnTop, isDark, locale, workflow],
     );
 
     const openReportBug = useCallback(() => setIsSupportDialogOpen(true), []);

@@ -1,36 +1,26 @@
 import {
-    COMPRESSION_PROFILES,
-    getCompressionProfile,
-    OPTIONAL_JPEG_QUALITY_OPTIONS,
+    BASIC_COMPRESSION_PRESETS,
+    explicitJpegQuality,
+    type JpegQualityValue,
 } from '@/capabilities/compression-profiles';
+import type { OptimizeOptions } from './merge.types';
+import type { BasicOptimizationPreset } from './optimization.types';
 
 export const DEFAULT_OPTIMIZATION_PRESET = 'light' as const;
-export const OPTIMIZATION_PRESETS = COMPRESSION_PROFILES;
-export const getOptimizationSettings = getCompressionProfile;
+export const OPTIMIZATION_PRESETS = BASIC_COMPRESSION_PRESETS;
 
-type NumericOptionDefinition = {
-    id: string;
-    value: number | undefined;
-};
+/** `original` re-encodes nothing, so with it a JPEG quality has nothing to decide. */
+export function presetTakesJpegQuality(preset: BasicOptimizationPreset): boolean {
+    return preset !== 'original';
+}
 
-export const JPEG_QUALITY_OPTIONS =
-    OPTIONAL_JPEG_QUALITY_OPTIONS satisfies readonly NumericOptionDefinition[];
-
-export const TARGET_DPI_OPTIONS = [
-    {
-        id: 'off',
-        value: undefined,
-    },
-    {
-        id: '220',
-        value: 220,
-    },
-    {
-        id: '170',
-        value: 170,
-    },
-    {
-        id: '120',
-        value: 120,
-    },
-] as const satisfies readonly NumericOptionDefinition[];
+/** What an export asks for: the preset, and the JPEG quality when one was chosen for it. */
+export function toOptimizeOptions(
+    preset: BasicOptimizationPreset,
+    jpegQuality: JpegQualityValue,
+): OptimizeOptions {
+    return {
+        preset,
+        jpegQuality: presetTakesJpegQuality(preset) ? explicitJpegQuality(jpegQuality) : undefined,
+    };
+}

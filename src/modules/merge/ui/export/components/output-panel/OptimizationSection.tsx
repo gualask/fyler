@@ -1,32 +1,24 @@
-import type { ImageOptimizationPreset } from '@/modules/merge/model';
+import type { JpegQualityValue } from '@/capabilities/compression-profiles';
+import { type BasicOptimizationPreset, presetTakesJpegQuality } from '@/modules/merge/model';
 import { useTranslation } from '@/shared/i18n';
-import { OptimizationAdvancedPanel } from './OptimizationAdvancedPanel';
-import { buildPresetSelectOptions } from './output-panel.options';
-import { SelectControl, type SelectOption } from './SelectControl';
-import { OptimizationTooltip } from './Tooltips';
+import { buildJpegQualityOptions, buildPresetSelectOptions } from './output-panel.options';
+import { SelectControl } from './SelectControl';
+import { JpegTooltip, OptimizationTooltip } from './Tooltips';
 
 interface Props {
-    optimizationPreset: ImageOptimizationPreset;
-    jpegQuality?: number;
-    targetDpi?: number;
-    onJpegQualityChange: (v: number | undefined) => void;
-    onTargetDpiChange: (v: number | undefined) => void;
-    onOptimizationPresetChange: (v: ImageOptimizationPreset) => void;
+    optimizationPreset: BasicOptimizationPreset;
+    jpegQuality: JpegQualityValue;
+    onJpegQualityChange: (v: JpegQualityValue) => void;
+    onOptimizationPresetChange: (v: BasicOptimizationPreset) => void;
 }
 
 export function OptimizationSection({
     optimizationPreset,
     jpegQuality,
-    targetDpi,
     onJpegQualityChange,
-    onTargetDpiChange,
     onOptimizationPresetChange,
 }: Props) {
     const { t } = useTranslation();
-    const presetOptions: SelectOption<ImageOptimizationPreset>[] = buildPresetSelectOptions(
-        t,
-        t('outputPanel.customLong'),
-    );
 
     return (
         <div className="output-panel-group output-panel-optimization">
@@ -34,16 +26,19 @@ export function OptimizationSection({
                 label={t('outputPanel.optimization')}
                 helpContent={<OptimizationTooltip />}
                 helpAlign="start"
-                options={presetOptions}
+                options={buildPresetSelectOptions(t)}
                 value={optimizationPreset}
                 onChange={onOptimizationPresetChange}
             />
-
-            <OptimizationAdvancedPanel
-                jpegQuality={jpegQuality}
-                targetDpi={targetDpi}
-                onJpegQualityChange={onJpegQualityChange}
-                onTargetDpiChange={onTargetDpiChange}
+            <SelectControl
+                label={t('compression.jpegQuality.label')}
+                helpContent={<JpegTooltip />}
+                helpAlign="end"
+                className="output-panel-group-fill"
+                options={buildJpegQualityOptions(t)}
+                value={`${jpegQuality}`}
+                disabled={!presetTakesJpegQuality(optimizationPreset)}
+                onChange={(value) => onJpegQualityChange(Number(value) as JpegQualityValue)}
             />
         </div>
     );

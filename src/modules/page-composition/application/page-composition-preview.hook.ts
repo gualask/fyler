@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { toDiagnosticMessage, useDiagnostics } from '@/shared/diagnostics';
 import {
     type CompositionPreviewLayout,
     type PageComposition,
@@ -12,6 +13,7 @@ export function useCompositionPreview(
     showError: (error: unknown) => void,
     messages: { updating: string; ready: string; error: string },
 ) {
+    const { record } = useDiagnostics();
     const [layout, setLayout] = useState<CompositionPreviewLayout | null>(null);
     const [status, setStatus] = useState('');
     useEffect(() => {
@@ -26,6 +28,11 @@ export function useCompositionPreview(
             })
             .catch((error) => {
                 if (!active) return;
+                record({
+                    category: 'export',
+                    severity: 'error',
+                    message: `Page composition preview failed: ${toDiagnosticMessage(error)}`,
+                });
                 showError(error);
                 setStatus(messages.error);
             });
@@ -38,6 +45,7 @@ export function useCompositionPreview(
         messages.error,
         messages.ready,
         messages.updating,
+        record,
         showError,
     ]);
     return { layout, status, setStatus };

@@ -90,6 +90,9 @@
     .select-base {
         cursor: pointer;
     }
+    .select-base:disabled {
+        @apply cursor-default opacity-55;
+    }
     .label-caps {
         @apply text-[10px] font-bold uppercase tracking-widest text-ui-text-muted;
     }

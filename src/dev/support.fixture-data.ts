@@ -15,12 +15,14 @@ export const SUPPORT_DIALOG_FIXTURE_SNAPSHOT: DiagnosticsSnapshot = {
     },
     session: {
         alwaysOnTop: false,
-        fileCount: 5,
-        finalPageCount: 18,
-        optimizationPreset: 'light',
-        imageFit: 'contain',
-        targetDpi: 220,
-        jpegQuality: null,
+        workflow: {
+            workflow: 'merge',
+            fileCount: 5,
+            finalPageCount: 18,
+            optimizationPreset: 'light',
+            imageFit: 'contain',
+            jpegQuality: 92,
+        },
     },
     recentEvents: [
         {

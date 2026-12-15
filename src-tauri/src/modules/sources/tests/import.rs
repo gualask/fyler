@@ -3,13 +3,11 @@ use std::sync::Mutex;
 
 use image::RgbImage;
 
-use super::super::contracts::SkippedFileReason;
-use super::super::{
-    files_from_paths, files_from_paths_with_progress, ImportProgress, SourceLifecycle,
+use super::super::application::{
+    files_from_paths_with_progress, DocKind, ImportProgress, SkippedFileReason, SourceRegistry,
 };
-use super::temp_path;
-use crate::infrastructure::source_registry::SourceRegistry;
-use crate::modules::sources::DocKind;
+use super::super::infrastructure::DiskSourceMetadata;
+use super::{files_from_paths, temp_path};
 
 #[test]
 fn invalid_pdfs_are_skipped_without_failing_the_batch() -> anyhow::Result<()> {
@@ -154,6 +152,7 @@ fn reports_monotonic_progress_for_every_processed_file() -> anyhow::Result<()> {
             unsupported_path.to_string_lossy().to_string(),
         ],
         &registry,
+        &DiskSourceMetadata,
         |progress| {
             updates
                 .lock()

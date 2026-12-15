@@ -5,16 +5,11 @@ export type {
     FinalPage,
     ImageFit,
 } from './merge.types';
-export type {
-    BasicOptimizationPreset,
-    ImageOptimizationPreset,
-} from './optimization.types';
+export type { BasicOptimizationPreset } from './optimization.types';
 export {
     DEFAULT_OPTIMIZATION_PRESET,
-    getOptimizationSettings,
-    JPEG_QUALITY_OPTIONS,
     OPTIMIZATION_PRESETS,
-    TARGET_DPI_OPTIONS,
+    presetTakesJpegQuality,
 } from './optimization-presets';
 export { useOptimize } from './optimize.hook';
 export { PageSpecVO } from './page-spec.vo';

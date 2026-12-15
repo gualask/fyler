@@ -62,7 +62,8 @@ export type PageCompositionExportRequest = {
     regions: Record<CompositionRegionKey, { fileId: string; rotation: QuarterTurn }>;
     optimization: {
         preset: CompositionCompressionPreset;
-        jpegQuality: CompositionJpegQuality;
+        /** Left out to let the compression be automatic. */
+        jpegQuality?: CompositionJpegQuality;
     };
 };
 

@@ -1,11 +1,14 @@
 import { type Dispatch, type SetStateAction, useCallback } from 'react';
+import {
+    passwordDialogError,
+    unlockFailureSeverity,
+} from '@/capabilities/document-sources/protected-pdf-password-dialog';
 import type { ShowNextPasswordImportOrFinish } from './protected-pdf-dialog-controller.hook';
 import type { ProtectedPdfPasswordDialogData } from './protected-pdf-dialog-state';
 import {
     appendUnlockedFile,
     currentPasswordImport,
     type PasswordSubmission,
-    passwordDialogError,
     passwordSubmissionFromDialog,
     type RecordDiagnostic,
     type UnlockProtectedPdf,
@@ -61,7 +64,7 @@ export function useProtectedPdfSubmit({
             unlockInFlightRef.current = false;
             record({
                 category: 'files',
-                severity: dialogError === 'invalid-password' ? 'warn' : 'error',
+                severity: unlockFailureSeverity(dialogError),
                 message: 'Password-protected PDF unlock failed',
             });
             setDialog((state) => ({

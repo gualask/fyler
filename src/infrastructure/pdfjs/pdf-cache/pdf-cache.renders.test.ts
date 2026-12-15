@@ -64,7 +64,6 @@ function getPdfDocument(): Promise<PDFDocumentProxy> {
 }
 
 beforeEach(() => {
-    vi.clearAllMocks();
     createdUrls = [];
     revokedUrls = [];
     queryClient = createPdfRenderQueryClient();

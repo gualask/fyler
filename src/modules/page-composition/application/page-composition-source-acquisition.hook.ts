@@ -1,28 +1,28 @@
 import { type Dispatch, type RefObject, type SetStateAction, useCallback, useState } from 'react';
 
-import type {
-    OpenFilesResult,
-    PasswordProtectedFile,
-    SourceFile,
-} from '@/capabilities/document-sources';
+import type { OpenFilesResult, SourceFile } from '@/capabilities/document-sources';
 import {
     type DocumentSourcesPort,
     useDocumentSourcesPort,
 } from '@/capabilities/document-sources/source.port';
 import { usePdfCache } from '@/infrastructure/pdfjs';
+import { toDiagnosticMessage, useDiagnostics } from '@/shared/diagnostics';
 import { useTranslation } from '@/shared/i18n';
 import {
     type CompositionRegionKey,
+    type CompositionSource,
     ownedSourceIds,
     type PageComposition,
     type PageCompositionAction,
 } from '../model';
 import { useCompositionFileDrop } from './composition-file-drop.hook';
+import { useCompositionPasswordPrompt } from './composition-password-prompt.hook';
 import {
     type PageCompositionNotifications,
     type PageCompositionPort,
     usePageCompositionPort,
 } from './page-composition.port';
+import type { DiagnosticEvent, RecordDiagnostic } from './page-composition-diagnostics';
 import { limitCompositionDropPaths } from './page-composition-drop-policy';
 import { rasterizePdfPage } from './pdf-page-raster';
 
@@ -31,8 +31,6 @@ type PickerState = {
     file: SourceFile;
     newlyImported: boolean;
 };
-
-type PasswordState = { region: CompositionRegionKey; file: PasswordProtectedFile };
 
 type AcquisitionContext = {
     notifications: PageCompositionNotifications;
@@ -44,7 +42,20 @@ type AcquisitionContext = {
     releaseFiles: (files: SourceFile[]) => void;
     focusRegion: (region: CompositionRegionKey) => void;
     setStatus: Dispatch<SetStateAction<string>>;
+    record: RecordDiagnostic;
 };
+
+function sourceAddedEvent(
+    region: CompositionRegionKey,
+    kind: CompositionSource['kind'],
+): DiagnosticEvent {
+    return {
+        category: 'files',
+        severity: 'info',
+        message: 'Page composition source added',
+        metadata: { region, kind },
+    };
+}
 
 function resolveImportResult(result: OpenFilesResult) {
     const file = result.files[0];
@@ -70,9 +81,18 @@ function resolveImportResult(result: OpenFilesResult) {
     };
 }
 
+type ImportContext = Pick<
+    AcquisitionContext,
+    'notifications' | 'documentSources' | 'commit' | 'releaseFiles' | 'focusRegion' | 'record'
+>;
+type ImportResolution = Pick<
+    ReturnType<typeof usePdfSourceResolution>,
+    'requestPage' | 'requestPassword'
+>;
+
 async function applyImportResult(
-    context: AcquisitionContext,
-    pdfResolution: ReturnType<typeof usePdfSourceResolution>,
+    context: ImportContext,
+    pdfResolution: ImportResolution,
     region: CompositionRegionKey,
     result: OpenFilesResult,
 ) {
@@ -95,6 +115,7 @@ async function applyImportResult(
         return;
     }
     context.commit({ type: 'assign', region, source: { kind: 'image', file } });
+    context.record(sourceAddedEvent(region, 'image'));
     context.focusRegion(region);
 }
 
@@ -112,9 +133,21 @@ function usePdfSourceResolution(
         focusRegion,
         notifications,
         setStatus,
+        record,
     } = context;
     const [picker, setPicker] = useState<PickerState | null>(null);
-    const [password, setPassword] = useState<PasswordState | null>(null);
+    const requestUnlockedPage = useCallback(
+        (region: CompositionRegionKey, file: SourceFile) =>
+            setPicker({ region, file, newlyImported: true }),
+        [],
+    );
+    const { requestPassword, passwordDialog } = useCompositionPasswordPrompt({
+        documentSources,
+        setPdfPassword: pdfCache.setPdfPassword,
+        focusRegion,
+        record,
+        onUnlocked: requestUnlockedPage,
+    });
     const cancelPicker = useCallback(() => {
         if (!picker) return;
         if (
@@ -140,11 +173,17 @@ function usePdfSourceResolution(
                     region: picker.region,
                     source: { kind: 'pdf-page', file: picker.file, pageNum, rasterFile },
                 });
+                record(sourceAddedEvent(picker.region, 'pdf-page'));
                 const region = picker.region;
                 setPicker(null);
                 setStatus(messages.ready);
                 focusRegion(region);
             } catch (error) {
+                record({
+                    category: 'files',
+                    severity: 'error',
+                    message: `Page composition PDF page preparation failed: ${toDiagnosticMessage(error)}`,
+                });
                 notifications.showError(error);
                 setStatus(messages.error);
                 throw error;
@@ -158,44 +197,42 @@ function usePdfSourceResolution(
             notifications,
             pdfCache,
             picker,
+            record,
             setStatus,
         ],
     );
-    const unlockPdf = useCallback(
-        async (enteredPassword: string) => {
-            if (!password) return false;
-            try {
-                const source = await documentSources.unlockPdfSource(
-                    password.file.originalPath,
-                    enteredPassword,
-                );
-                pdfCache.setPdfPassword(source.id, enteredPassword);
-                setPicker({ region: password.region, file: source, newlyImported: true });
-                setPassword(null);
-                return true;
-            } catch {
-                return false;
-            }
-        },
-        [documentSources, password, pdfCache],
-    );
-    const cancelPassword = useCallback(() => {
-        if (!password) return;
-        void documentSources.discardPendingSources([password.file.originalPath]);
-        const region = password.region;
-        setPassword(null);
-        focusRegion(region);
-    }, [documentSources, focusRegion, password]);
     return {
         picker,
-        password,
+        passwordDialog,
         requestPage: setPicker,
-        requestPassword: setPassword,
+        requestPassword,
         cancelPicker,
         confirmPdfPage,
-        unlockPdf,
-        cancelPassword,
     };
+}
+
+/** Opens files for a region and gives it the first usable one. */
+export async function importIntoRegion(
+    context: ImportContext,
+    pdfResolution: ImportResolution,
+    region: CompositionRegionKey,
+    openFiles: () => Promise<OpenFilesResult>,
+) {
+    const { notifications, focusRegion, record } = context;
+    if (!notifications.beginOpeningFiles()) return;
+    try {
+        await applyImportResult(context, pdfResolution, region, await openFiles());
+    } catch (error) {
+        record({
+            category: 'files',
+            severity: 'error',
+            message: `Page composition source import failed: ${toDiagnosticMessage(error)}`,
+        });
+        notifications.showError(error);
+        focusRegion(region);
+    } finally {
+        notifications.finishOpeningFiles();
+    }
 }
 
 function useSourceImport(
@@ -203,33 +240,20 @@ function useSourceImport(
     pdfResolution: ReturnType<typeof usePdfSourceResolution>,
     filterLabel: string,
 ) {
-    const { notifications, documentSources, focusRegion } = context;
-    const importIntoRegion = useCallback(
-        async (region: CompositionRegionKey, openFiles: () => Promise<OpenFilesResult>) => {
-            if (!notifications.beginOpeningFiles()) return;
-            try {
-                await applyImportResult(context, pdfResolution, region, await openFiles());
-            } catch (error) {
-                notifications.showError(error);
-                focusRegion(region);
-            } finally {
-                notifications.finishOpeningFiles();
-            }
-        },
-        [context, focusRegion, notifications, pdfResolution],
-    );
-
+    const { documentSources } = context;
     const chooseSource = useCallback(
         (region: CompositionRegionKey) =>
-            importIntoRegion(region, () => documentSources.openFilesDialog(filterLabel)),
-        [documentSources, filterLabel, importIntoRegion],
+            importIntoRegion(context, pdfResolution, region, () =>
+                documentSources.openFilesDialog(filterLabel),
+            ),
+        [context, documentSources, filterLabel, pdfResolution],
     );
     const importDroppedFiles = useCallback(
         (region: CompositionRegionKey, paths: string[]) =>
-            importIntoRegion(region, () =>
+            importIntoRegion(context, pdfResolution, region, () =>
                 documentSources.openFilesFromPaths(limitCompositionDropPaths(paths)),
             ),
-        [documentSources, importIntoRegion],
+        [context, documentSources, pdfResolution],
     );
     return { chooseSource, importDroppedFiles };
 }
@@ -254,6 +278,7 @@ export function usePageCompositionSourceAcquisition({
     dropDisabled: boolean;
 }) {
     const { t } = useTranslation();
+    const { record } = useDiagnostics();
     const documentSources = useDocumentSourcesPort();
     const compositionPort = usePageCompositionPort();
     const pdfCache = usePdfCache();
@@ -267,6 +292,7 @@ export function usePageCompositionSourceAcquisition({
         releaseFiles,
         focusRegion,
         setStatus,
+        record,
     };
     const pdfResolution = usePdfSourceResolution(context, {
         rasterizing: t('pageComposition.rasterizing'),
@@ -282,7 +308,7 @@ export function usePageCompositionSourceAcquisition({
         enabled:
             !notifications.isBusy &&
             !pdfResolution.picker &&
-            !pdfResolution.password &&
+            !pdfResolution.passwordDialog.open &&
             !dropDisabled,
         listen: documentSources.listenForFileDrag,
         regionRefs,
@@ -291,12 +317,10 @@ export function usePageCompositionSourceAcquisition({
 
     return {
         picker: pdfResolution.picker,
-        password: pdfResolution.password,
+        passwordDialog: pdfResolution.passwordDialog,
         dragRegion,
         chooseSource: sourceImport.chooseSource,
         cancelPicker: pdfResolution.cancelPicker,
         confirmPdfPage: pdfResolution.confirmPdfPage,
-        unlockPdf: pdfResolution.unlockPdf,
-        cancelPassword: pdfResolution.cancelPassword,
     };
 }

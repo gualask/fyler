@@ -1,0 +1,262 @@
+//! Standalone compression of one image file for a batch run.
+
+mod profile;
+
+use anyhow::{Context, Result};
+use image::{DynamicImage, ImageFormat};
+use serde::{Deserialize, Serialize};
+
+use crate::shared::raster_compression::{
+    encode_bmp, encode_jpeg, encode_png, encode_webp, flatten_to_rgb, should_keep_original,
+    with_source_image_bytes, CompressionPreset, JpegColor, Raster, AUTOMATIC_LOSSY_QUALITY,
+};
+
+use profile::resolve_standalone_profile;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum StandaloneImageOutputMode {
+    ConvertToJpeg,
+    KeepSourceFormat,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum RasterFileFormat {
+    Jpeg,
+    Png,
+    WebP,
+    Bmp,
+}
+
+/// How many leading bytes of a file are enough to tell its format.
+pub(crate) const RASTER_SIGNATURE_BYTES: usize = 16;
+
+/// The names one image format goes by.
+struct FormatNames {
+    /// What the decoder calls it when it reads a file's leading bytes.
+    decoder: ImageFormat,
+    /// The extension an output takes.
+    extension: &'static str,
+    /// The other spellings a source name may carry.
+    other_extensions: &'static [&'static str],
+}
+
+impl RasterFileFormat {
+    /// The image formats batch compression takes.
+    const ALL: [Self; 4] = [Self::Jpeg, Self::Png, Self::WebP, Self::Bmp];
+
+    /// The one place that says how a format is named. The file picker, the format a name claims,
+    /// the format a content holds and the extension of an output all read it.
+    const fn names(self) -> FormatNames {
+        match self {
+            Self::Jpeg => FormatNames {
+                decoder: ImageFormat::Jpeg,
+                extension: "jpg",
+                other_extensions: &["jpeg"],
+            },
+            Self::Png => FormatNames {
+                decoder: ImageFormat::Png,
+                extension: "png",
+                other_extensions: &[],
+            },
+            Self::WebP => FormatNames {
+                decoder: ImageFormat::WebP,
+                extension: "webp",
+                other_extensions: &[],
+            },
+            Self::Bmp => FormatNames {
+                decoder: ImageFormat::Bmp,
+                extension: "bmp",
+                other_extensions: &[],
+            },
+        }
+    }
+
+    pub(crate) fn extension(self) -> &'static str {
+        self.names().extension
+    }
+
+    /// Every extension that names this format on a source, the output's own first.
+    fn source_extensions(self) -> impl Iterator<Item = &'static str> {
+        let names = self.names();
+        std::iter::once(names.extension).chain(names.other_extensions.iter().copied())
+    }
+
+    /// Every extension that names a supported image.
+    pub(crate) fn all_source_extensions() -> impl Iterator<Item = &'static str> {
+        Self::ALL.into_iter().flat_map(Self::source_extensions)
+    }
+
+    /// The format a lowercase file extension claims, when it is a supported one.
+    pub(crate) fn from_extension(extension: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|format| {
+            format
+                .source_extensions()
+                .any(|candidate| candidate == extension)
+        })
+    }
+
+    fn from_decoder(decoder: ImageFormat) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|format| format.names().decoder == decoder)
+    }
+
+    /// The format a file really holds, read from its leading bytes rather than its name.
+    pub(crate) fn from_content(bytes: &[u8]) -> Option<Self> {
+        detect_supported_format(bytes)
+            .ok()
+            .flatten()
+            .map(|(_, format)| format)
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct StandaloneImageRequest<'a> {
+    pub source_bytes: &'a [u8],
+    pub preset: CompressionPreset,
+    pub output_mode: StandaloneImageOutputMode,
+    pub jpeg_quality: Option<u8>,
+    pub jpeg_background: [u8; 3],
+}
+
+#[derive(Debug)]
+pub(crate) struct StandaloneImageOutput {
+    pub bytes: Vec<u8>,
+    pub format: RasterFileFormat,
+    pub original_dimensions: (u32, u32),
+    pub output_dimensions: (u32, u32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnsupportedImageReason {
+    UnsupportedFormat,
+    AnimatedWebP,
+}
+
+#[derive(Debug)]
+pub(crate) enum StandaloneImageResult {
+    Compressed(StandaloneImageOutput),
+    AlreadyOptimized(StandaloneImageOutput),
+    Unsupported { reason: UnsupportedImageReason },
+    Failed,
+}
+
+pub(crate) fn compress_standalone_image(
+    request: StandaloneImageRequest<'_>,
+) -> StandaloneImageResult {
+    compress(request).unwrap_or(StandaloneImageResult::Failed)
+}
+
+fn compress(request: StandaloneImageRequest<'_>) -> Result<StandaloneImageResult> {
+    let Some(profile) = resolve_standalone_profile(request.preset, request.jpeg_quality) else {
+        anyhow::bail!("Original is not a standalone batch compression preset");
+    };
+    let Some((image_format, source_format)) = detect_supported_format(request.source_bytes)? else {
+        return Ok(StandaloneImageResult::Unsupported {
+            reason: UnsupportedImageReason::UnsupportedFormat,
+        });
+    };
+
+    if source_format == RasterFileFormat::WebP {
+        let info = webpx::ImageInfo::from_webp(request.source_bytes)
+            .map_err(|error| anyhow::anyhow!("failed to inspect WebP: {error}"))?;
+        if info.has_animation {
+            return Ok(StandaloneImageResult::Unsupported {
+                reason: UnsupportedImageReason::AnimatedWebP,
+            });
+        }
+    }
+
+    let output_format = output_format(source_format, request.output_mode);
+    with_source_image_bytes(request.source_bytes, image_format, |image, descriptor| {
+        let original_dimensions = (descriptor.width, descriptor.height);
+        let output_dimensions = profile.target_dimensions(descriptor.width, descriptor.height);
+        let raster = prepare_raster(image, output_format, request.jpeg_background)
+            .resize(Some(output_dimensions))?;
+        let candidate = encode_output(&raster, output_format, profile.jpeg_quality)?;
+
+        let preserves_source_format = output_format == source_format;
+        if preserves_source_format
+            && should_keep_original(request.source_bytes.len(), candidate.len())
+        {
+            return Ok(StandaloneImageResult::AlreadyOptimized(
+                StandaloneImageOutput {
+                    bytes: request.source_bytes.to_vec(),
+                    format: source_format,
+                    original_dimensions,
+                    output_dimensions: original_dimensions,
+                },
+            ));
+        }
+
+        Ok(StandaloneImageResult::Compressed(StandaloneImageOutput {
+            bytes: candidate,
+            format: output_format,
+            original_dimensions,
+            output_dimensions,
+        }))
+    })
+}
+
+fn detect_supported_format(bytes: &[u8]) -> Result<Option<(ImageFormat, RasterFileFormat)>> {
+    let format = match image::guess_format(bytes) {
+        Ok(format) => format,
+        Err(image::ImageError::Unsupported(_)) => return Ok(None),
+        Err(error) => return Err(error).context("failed to detect image format"),
+    };
+    Ok(RasterFileFormat::from_decoder(format).map(|supported| (format, supported)))
+}
+
+/// The format a source comes out in: the one decision behind output names and settings.
+pub(crate) fn output_format(
+    source: RasterFileFormat,
+    mode: StandaloneImageOutputMode,
+) -> RasterFileFormat {
+    match mode {
+        StandaloneImageOutputMode::ConvertToJpeg => RasterFileFormat::Jpeg,
+        StandaloneImageOutputMode::KeepSourceFormat => source,
+    }
+}
+
+fn prepare_raster(
+    image: DynamicImage,
+    output_format: RasterFileFormat,
+    jpeg_background: [u8; 3],
+) -> Raster {
+    match output_format {
+        RasterFileFormat::Jpeg => Raster::from_rgb_image(flatten_to_rgb(image, jpeg_background)),
+        RasterFileFormat::Png | RasterFileFormat::WebP if image.color().has_alpha() => {
+            Raster::from_rgba_image(image.into_rgba8())
+        }
+        RasterFileFormat::Png | RasterFileFormat::WebP | RasterFileFormat::Bmp => {
+            Raster::from_rgb_image(image.into_rgb8())
+        }
+    }
+}
+
+fn encode_output(raster: &Raster, format: RasterFileFormat, quality: u8) -> Result<Vec<u8>> {
+    match format {
+        RasterFileFormat::Jpeg => encode_jpeg(
+            raster.data(),
+            raster.width(),
+            raster.height(),
+            JpegColor::Rgb,
+            quality,
+        ),
+        RasterFileFormat::Png => encode_png(raster),
+        RasterFileFormat::WebP => encode_webp(raster, output_quality(format, quality)),
+        RasterFileFormat::Bmp => encode_bmp(raster),
+    }
+}
+
+fn output_quality(format: RasterFileFormat, jpeg_quality: u8) -> u8 {
+    match format {
+        RasterFileFormat::WebP => AUTOMATIC_LOSSY_QUALITY,
+        RasterFileFormat::Jpeg | RasterFileFormat::Png | RasterFileFormat::Bmp => jpeg_quality,
+    }
+}
+
+#[cfg(test)]
+mod tests;

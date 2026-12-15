@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+### Added
+
+- Pages of the final document can be reordered from the keyboard: focus a page, press Space to
+  pick it up, move it with the arrow keys or Home and End, then press Space to drop it or Esc to
+  put it back.
+
+### Improved
+
+- Simplified compression in Create a PDF to a preset plus a JPEG quality: the `Custom` preset and
+  its manual DPI menu are gone, and choosing a quality no longer replaces the preset.
+- Kept JPEG images that need no resizing or rotation unchanged in front/back PDF output at the
+  default JPEG quality, instead of re-encoding them.
+- Front/back documents now use the same password dialog as Create a PDF and tell a wrong password
+  from a PDF that cannot be opened.
+- Included front/back import, protected-PDF, preview, and export events in bug-report diagnostics.
+- Bug-report diagnostics now describe the task that is open — Create a PDF, front/back, or batch
+  compression — with its own files and settings, instead of always showing Create a PDF values.
+- The batch compression file picker now offers only the formats it compresses: PDF, JPEG, PNG,
+  WebP, and BMP.
+
+### Fixed
+
+- Fixed batch compression granting access to any file path passed to its drop handler; it now
+  accepts only files that were actually dropped or picked.
+- Fixed JPEG and WebP previews ignoring the EXIF orientation of a photo.
+- Fixed PDF page previews ignoring the rotation saved in the page, which showed pages turned
+  compared with the exported file.
+- Fixed images whose extension does not match their content: they now open in Create a PDF and
+  front/back documents, and batch compression names the output after the real format.
+- Fixed batch compression rejecting a whole selection when one file could not be used; that file
+  is now skipped with a warning.
+- Fixed batch compression showing untranslated technical text for a failed file; each failure now
+  has a reason in the app language.
+- Fixed the file size in the password dialog ignoring the app language.
+- Fixed saving over an existing file on Windows deleting it before the new file was in place; the
+  file is now replaced in one step.
+- Fixed batch compression creating files that only their owner could read on macOS and Linux; they
+  now get the same permissions as every other file Fyler saves.
+
 ## 2.0.0 - 2026-08-28
 
 ### Added

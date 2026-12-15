@@ -1,3 +1,4 @@
+import { explicitJpegQuality } from '@/capabilities/compression-profiles';
 import type {
     CompositionCompressionPreset,
     CompositionJpegQuality,
@@ -148,6 +149,6 @@ export function toExportRequest(
             top: { fileId: imageReference(top.source), rotation: top.rotation },
             bottom: { fileId: imageReference(bottom.source), rotation: bottom.rotation },
         },
-        optimization: { preset: optimizationPreset, jpegQuality },
+        optimization: { preset: optimizationPreset, jpegQuality: explicitJpegQuality(jpegQuality) },
     };
 }

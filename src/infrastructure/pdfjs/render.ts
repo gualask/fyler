@@ -74,11 +74,22 @@ function encodeCanvasToJpeg(canvas: HTMLCanvasElement, quality: number): Promise
 }
 
 /**
+ * The viewport of a page as a reader sees it: the turns the page was saved with (`/Rotate`), plus
+ * `extraRotation` degrees.
+ *
+ * PDF.js takes a rotation it is given in place of the page's own, so the two are added here.
+ */
+export function pdfPageViewport(page: pdfjsLib.PDFPageProxy, scale: number, extraRotation = 0) {
+    const rotation = (((page.rotate + extraRotation) % 360) + 360) % 360;
+    return page.getViewport({ scale, rotation });
+}
+
+/**
  * Renders a single PDF page into a JPEG blob.
  *
  * - `width` is the target output width in CSS pixels.
  * - `quality` is clamped to `[0..1]` and passed to JPEG encoding.
- * - `rotation` is in degrees.
+ * - `rotation` is in degrees, added to the rotation the page was saved with.
  * - `density` is a resolution multiplier; values < 1 are treated as 1.
  *
  * Returns the page aspect ratio computed from the unscaled viewport (rotation-aware).
@@ -95,12 +106,12 @@ export async function renderPdfPage(
     const targetWidth = safePositiveNumber(width, 1);
     const renderDensity = safeDensity(density);
     const jpegQuality = safeJpegQuality(quality);
-    const baseViewport = page.getViewport({ scale: 1, rotation });
+    const baseViewport = pdfPageViewport(page, 1, rotation);
     assertValidViewport(baseViewport);
 
     const aspectRatio = viewportAspectRatio(baseViewport);
     const renderScale = (targetWidth / baseViewport.width) * renderDensity;
-    const viewport = page.getViewport({ scale: renderScale, rotation });
+    const viewport = pdfPageViewport(page, renderScale, rotation);
     const canvas = createViewportCanvas(viewport);
     const ctx = getCanvasContext(canvas);
 

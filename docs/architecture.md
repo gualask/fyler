@@ -28,7 +28,8 @@ boundary.
 - `src/modules/batch-compression/` owns source selection and inspection state, per-file run state,
   compression settings, result summaries, and the batch workflow UI.
 - `src/modules/support/` owns support and diagnostics UX.
-- `src/capabilities/document-sources/` owns source lifecycle contracts.
+- `src/capabilities/document-sources/` owns source lifecycle contracts and the protected-PDF
+  password dialog, with its reading of a failed unlock, that merge and page composition share.
 - `src/capabilities/document-preview/` owns image-preview contracts and query consumers.
 - `src/capabilities/application-window/` owns workflow-neutral window sizing and constraint
   operations. The app shell applies the size and minimum-size profile for the active operation and
@@ -38,6 +39,9 @@ boundary.
   merge, page composition, and batch compression.
 - `src/shared/contracts/operation-progress.ts` owns the versioned cross-workflow progress envelope
   and runtime guards.
+- `src/shared/contracts/workflow-diagnostics.ts` owns the session snapshot a workflow publishes for
+  a support report. Each workflow builds its own; the app shell passes on only the snapshot of the
+  workflow that is open.
 - `src/infrastructure/pdfjs/` owns PDF.js loading, rendering, and cache lifetime.
 - `src/infrastructure/platform/` owns native commands, focused port implementations, preferences,
   updater, and native event subscriptions.
@@ -82,34 +86,60 @@ compression preset to both regions at export.
 ### Entrypoints and wiring
 
 - `src-tauri/src/main.rs` calls `fyler_lib::run()`.
-- `src-tauri/src/bootstrap/` registers plugins, managed state, and Tauri handlers.
-- `src-tauri/src/interfaces/tauri/` validates inbound payloads and authorization, delegates to one
-  owning module, and translates errors.
+- `src-tauri/src/bootstrap/` registers plugins, managed state, and the Tauri commands of every
+  module.
 
-### Reached modules
+### Groups and layers
 
-- `src-tauri/src/modules/sources/` owns source import, unlock, release, and source wire contracts.
-- `src-tauri/src/modules/merge/` owns merge wire contracts, export orchestration, source caching,
-  and merge phase ranges.
-- `src-tauri/src/modules/page_composition/` owns the fixed A4 layout contract, authoritative
-  preview geometry, validation, export orchestration, and page-composition phases.
-- `src-tauri/src/modules/batch_compression/` owns batch planning, collision-safe output naming,
-  run/session idempotency, per-file result aggregation, and workflow contracts.
-- `src-tauri/src/modules/settings/` owns settings payload sanitization and its persistence port.
-- `src-tauri/src/modules/support/` owns support policy, diagnostics metadata, and its text-writer
-  port.
-- `src-tauri/src/capabilities/pdf/` contains workflow-neutral composition, image embedding,
-  metadata, and optimization capabilities.
-- `src-tauri/src/capabilities/raster_compression/` owns shared source inspection, raster decode,
-  compression profiles, and standalone image compression.
-- `src-tauri/src/infrastructure/source_registry/` stores imported sources, generated PDF-page
-  rasters, and preview bytes behind source ports. Generated raster files are deleted on release.
-- `src-tauri/src/infrastructure/filesystem/` owns source/destination authorization, collision-safe
-  and atomic output commits, and support text-file writing.
-- `src-tauri/src/shared/` contains stable errors and the cross-workflow operation-progress envelope.
+`src-tauri/src/` has three groups: `bootstrap/`, `modules/` and `shared/`. `modules/` holds one
+module per capability, and `shared/` holds what more than one module uses.
 
-Page composition reuses the workflow-neutral positioned-image capability and atomic output writer.
-It does not import merge state or contracts.
+Every module has the same three layers, each a file or a folder by its size:
+
+- `application` holds the wire contracts, the logic, and the ports the logic needs.
+- `infrastructure` implements those ports against the filesystem and other systems.
+- `interfaces` holds the Tauri commands: they validate inbound payloads and authorization,
+  delegate to the application layer, and translate errors.
+
+### Modules
+
+- `modules/sources/` owns the registry of imported sources and their lifecycle: import, unlock,
+  preview bytes, and release. Another workflow adds a source it generated through
+  `register_generated_source`, and the registry deletes that file on release.
+- `modules/merge/` owns merge wire contracts, export orchestration, source caching, and merge
+  phase ranges.
+- `modules/page_composition/` owns the fixed A4 layout contract, authoritative preview geometry,
+  validation, export orchestration, and page-composition phases. It registers a confirmed
+  PDF-page raster as a generated source.
+- `modules/batch_compression/` owns what is read when a file is selected, batch planning,
+  collision-safe output naming, run/session idempotency, per-file result aggregation, and the
+  compression of one standalone PDF or image. The image formats it takes and its source size
+  limits are written once in its application layer.
+- `modules/settings/` owns settings payload sanitization and its persistence port.
+- `modules/support/` owns support policy, diagnostics metadata, and its text-writer port.
+
+### Shared
+
+- `shared/pdf/` contains workflow-neutral composition, image embedding, metadata, and
+  optimization. Its `QuarterTurn` is the one rotation value every workflow reads from the wire.
+- `shared/raster_compression/` owns source inspection, raster decode, compression profiles, image
+  previews, and the file encoders.
+- `shared/filesystem/` owns output-path authorization and `write_through_sibling`, the one way a
+  file reaches its destination: it is written whole into a temporary file in the same directory,
+  which takes the destination in a single step on every platform.
+- `shared/error/` and `shared/operation_progress.rs` contain the stable errors and the
+  cross-workflow operation-progress envelope.
+
+### Dependency rules
+
+- `bootstrap` uses the modules and `shared`. Modules use `shared`. `shared` uses no module.
+- `merge`, `page_composition` and `batch_compression` use `sources`, through what it exposes and
+  never through its `application` or `infrastructure`. No other module uses another.
+- Inside a module the layers point inward: `application` uses neither `infrastructure` nor
+  `interfaces`, and `infrastructure` does not use `interfaces`.
+- `pnpm boundaries:check` enforces these rules (`scripts/check-backend-boundaries.mjs`). It also
+  fails on a top-level folder outside the three groups and on a file of a module outside its
+  layers and tests.
 
 ### Progress contract
 
@@ -124,12 +154,12 @@ Workflow export emits the versioned `operation-progress` event. A merge payload 
 }
 ```
 
-The owning Rust module defines its phase vocabulary. Merge uses `preparing-documents`,
-`merging-pages`, `optimizing-images`, and `saving`; page composition uses `validating`, `composing`,
-and `saving`. The Tauri adapter owns event transport. The frontend validates version, operation,
-phase, and the `0..100` integer range before mapping the payload to localized progress UI.
-File-import progress remains a separate `import-progress` payload because it reports completed
-files rather than an operation phase.
+The owning Rust module defines its operation name and its phase vocabulary. Merge uses
+`preparing-documents`, `merging-pages`, `optimizing-images`, and `saving`; page composition uses
+`validating`, `composing`, and `saving`. The module's `interfaces` layer owns event transport. The
+frontend validates version, operation, phase, and the `0..100` integer range before mapping the
+payload to localized progress UI. File-import progress remains a separate `import-progress` payload
+because it reports completed files rather than an operation phase.
 
 Batch compression reports one versioned `batch-compression-file-completed` event after each source
 finishes. Its payload contains the complete per-file result, allowing the frontend to update the
@@ -138,5 +168,6 @@ running count and result row without waiting for the whole parallel batch. This 
 
 ### Boundary verification
 
-Run `pnpm boundaries:check` for the lightweight static boundary audit. The normal CI sequence also
-runs it before lint, i18n, typecheck, frontend tests/build, and Rust format, clippy, and test checks.
+Run `pnpm boundaries:check` for the lightweight static boundary audit of the frontend and the
+backend. The normal CI sequence also runs it before lint, i18n, typecheck, frontend tests/build,
+and Rust format, clippy, and test checks.

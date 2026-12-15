@@ -98,7 +98,10 @@ function vendorChunkName(moduleId: string): string | null {
     const id = moduleId.replaceAll('\\', '/');
     if (!id.includes('/node_modules/')) return null;
     if (id.includes('/node_modules/@tabler/')) return 'icons-vendor';
-    if (id.includes('/node_modules/motion/')) return 'motion-vendor';
+    // `motion` only re-exports: its code lives in the three packages it depends on.
+    if (/\/node_modules\/(motion|framer-motion|motion-dom|motion-utils)\//.test(id)) {
+        return 'motion-vendor';
+    }
     if (id.includes('/node_modules/pdfjs-dist/')) return 'pdf-vendor';
     if (
         id.includes('/node_modules/react/') ||
@@ -116,7 +119,7 @@ export default defineConfig(async () => ({
         pdfJsAssets(),
         transformImports({
             '@tabler/icons-react': {
-                transform: '@tabler/icons-react/dist/esm/icons/{{member}}.mjs',
+                transform: '@tabler/icons-react/icons/{{member}}',
                 preventFullImport: true,
             },
         }),
@@ -138,6 +141,7 @@ export default defineConfig(async () => ({
                     groups: [
                         {
                             name: vendorChunkName,
+                            debugName: 'vendor',
                             test: 'node_modules',
                         },
                     ],

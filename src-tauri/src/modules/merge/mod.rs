@@ -1,21 +1,5 @@
-//! Merge workflow backend.
-//!
-//! The module owns merge wire contracts and the export use case. PDF composition, image
-//! embedding, and optimization remain workflow-neutral capabilities; this module maps its wire
-//! values to those capability inputs at the boundary.
+//! Merge workflow: its contracts and export use case, its output writer and its commands.
 
-mod compose;
-mod contracts;
-mod export;
-mod ports;
-mod preview;
-mod progress;
-mod source_cache;
-
-pub(crate) use contracts::{
-    ExportItem, FileEdits, ImageFit, MergeRequest, MergeResult, OptimizeOptions, QuarterTurn,
-};
-pub(crate) use export::export_pdf;
-pub(crate) use ports::OutputWriter;
-pub(crate) use preview::image_export_preview_layout;
-pub(crate) use progress::ProgressSink;
+mod application;
+mod infrastructure;
+pub(crate) mod interfaces;

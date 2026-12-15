@@ -36,7 +36,8 @@ The available routes and their intended use are documented in
 - `src/capabilities/` contains workflow-neutral contracts and behavior.
 - `src/infrastructure/` implements browser and Tauri runtime adapters.
 - `src/shared/` contains stable shared primitives.
-- `src-tauri/src/` contains the Rust backend with the same module/capability/infrastructure split.
+- `src-tauri/src/` contains the Rust backend: `bootstrap/` wires it, `modules/` holds one module
+  per capability, and `shared/` holds what more than one module uses.
 
 Do not bypass these boundaries. `pnpm boundaries:check` and
 `pnpm runtime-boundaries:check` enforce the repository's dependency rules.

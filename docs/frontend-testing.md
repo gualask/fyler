@@ -126,8 +126,7 @@ This section is the coverage map for frontend review. It does not track pass or 
 | Support | Report issue section | Support dialog -> report issue, `?dev=runtime-app`, `?dev=support-dialog` |
 | Tutorial | Tutorial overlay | First file add, `Help`, `?dev=runtime-app`, `?dev=tutorial-overlay&step=0..6` |
 | Export | Output panel | Footer workspace, `?dev=runtime-app`, `?dev=workspace-shell` |
-| Export | Optimization section | Output panel -> preset, `?dev=runtime-app`, `?dev=workspace-shell` |
-| Export | Advanced optimization panel | Output panel -> `Custom` preset, `?dev=runtime-app`, `?dev=workspace-shell` |
+| Export | Optimization section | Output panel -> preset and JPEG quality, `?dev=runtime-app`, `?dev=workspace-shell` |
 | Final document | Final list | Right workspace column, `?dev=final-document` |
 | Final document | Final empty state | Right workspace column with 0 pages, `?dev=final-document` |
 | Page picker | Picker placeholder | No file selected, `?dev=page-picker` |
@@ -168,6 +167,7 @@ This section is the coverage map for frontend review. It does not track pass or 
 | Page Picker | Open preview from page picker | Thumbnail / image -> `Open preview` | runtime preview on real imported source |
 | Final document | Remove final page | Final list -> remove | final composition mutation |
 | Final document | Reorder final pages | Drag inside final list | real DnD reorder without regressions |
+| Final document | Reorder final pages from the keyboard | Focus a row -> `Space`, arrow keys, `Space`; `Esc` puts it back | each step moves the page, focus stays on it |
 | Final document | Move to index from preview | Preview -> select `Move to` | `moveFinalPageToIndex`, list sync |
 | Final document | Rotate from preview | Preview -> rotate left/right | source edit update, related UI refresh |
 | Preview | Render real imported PDF | Open preview on PDF imported through app | PDF cache, worker, page render |

@@ -1,5 +1,6 @@
 import { useCallback, useReducer, useRef, useState } from 'react';
 
+import { DEFAULT_JPEG_QUALITY } from '@/capabilities/compression-profiles';
 import {
     useCompositionPreview,
     usePageCompositionPort,
@@ -31,7 +32,7 @@ export function PageCompositionWorkflowFixturePage() {
     );
     const [outputFormat, setOutputFormat] = useState<CompositionOutputFormat>('pdf');
     const [preset, setPreset] = useState<CompositionCompressionPreset>('light');
-    const [jpegQuality, setJpegQuality] = useState<CompositionJpegQuality>(92);
+    const [jpegQuality, setJpegQuality] = useState<CompositionJpegQuality>(DEFAULT_JPEG_QUALITY);
     const topRef = useRef<HTMLButtonElement | null>(null);
     const bottomRef = useRef<HTMLButtonElement | null>(null);
     const showError = useCallback(

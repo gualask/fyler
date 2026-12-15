@@ -1,15 +1,15 @@
 //! Tauri composition root.
 //!
-//! Runtime plugins, managed state, and the stable inbound command list are wired here.  Workflow
-//! modules and infrastructure services remain unaware of this composition root.
+//! Runtime plugins, managed state, and the stable inbound command list are wired here.  The
+//! modules and the shared group remain unaware of this composition root.
 
 use ::tauri::Emitter;
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use ::tauri::Manager;
 
-use crate::infrastructure::{filesystem, source_registry};
-use crate::interfaces::tauri as tauri_commands;
+use crate::modules::{batch_compression, merge, page_composition, settings, sources, support};
+use crate::shared::filesystem;
 
 /// Boots the Tauri app and registers all commands/plugins.
 pub(crate) fn run() {
@@ -35,11 +35,11 @@ pub(crate) fn run() {
         .plugin(tauri_plugin_process::init());
 
     builder
-        .manage(source_registry::SourceRegistry::default())
+        .manage(sources::SourceRegistry::default())
         .manage(filesystem::OutputPathAuthorizations::default())
-        .manage(filesystem::BatchDestinationAuthorizations::default())
-        .manage(crate::modules::batch_compression::BatchCompressionSession::default())
-        .manage(filesystem::NativeBatchFileSystem)
+        .manage(batch_compression::BatchDestinationAuthorizations::default())
+        .manage(batch_compression::BatchCompressionSession::default())
+        .manage(batch_compression::NativeBatchFileSystem)
         .manage(filesystem::AtomicOutputWriter)
         .setup(|app| {
             let handle = app.handle().clone();
@@ -49,28 +49,28 @@ pub(crate) fn run() {
             Ok(())
         })
         .invoke_handler(::tauri::generate_handler![
-            tauri_commands::batch_compression::pick_batch_compression_sources,
-            tauri_commands::batch_compression::inspect_batch_compression_sources,
-            tauri_commands::batch_compression::pick_batch_compression_destination,
-            tauri_commands::batch_compression::compress_batch,
-            tauri_commands::sources::open_files_dialog,
-            tauri_commands::sources::open_files_from_paths,
-            tauri_commands::sources::unlock_pdf_source,
-            tauri_commands::sources::discard_pending_sources,
-            tauri_commands::sources::release_sources,
-            tauri_commands::sources::get_image_preview,
-            tauri_commands::export::save_pdf_dialog,
-            tauri_commands::export::save_export_dialog,
-            tauri_commands::support::save_text_file,
-            tauri_commands::export::merge_pdfs,
-            tauri_commands::support::get_app_metadata,
-            tauri_commands::support::open_external_url,
-            tauri_commands::export::get_image_export_preview_layout,
-            tauri_commands::page_composition::register_pdf_page_raster,
-            tauri_commands::page_composition::get_page_composition_preview_layout,
-            tauri_commands::page_composition::export_page_composition,
-            tauri_commands::settings::load_settings,
-            tauri_commands::settings::save_settings,
+            batch_compression::interfaces::pick_batch_compression_sources,
+            batch_compression::interfaces::inspect_batch_compression_sources,
+            batch_compression::interfaces::pick_batch_compression_destination,
+            batch_compression::interfaces::compress_batch,
+            sources::interfaces::open_files_dialog,
+            sources::interfaces::open_files_from_paths,
+            sources::interfaces::unlock_pdf_source,
+            sources::interfaces::discard_pending_sources,
+            sources::interfaces::release_sources,
+            sources::interfaces::get_image_preview,
+            merge::interfaces::save_pdf_dialog,
+            page_composition::interfaces::save_export_dialog,
+            support::interfaces::save_text_file,
+            merge::interfaces::merge_pdfs,
+            support::interfaces::get_app_metadata,
+            support::interfaces::open_external_url,
+            merge::interfaces::get_image_export_preview_layout,
+            page_composition::interfaces::register_pdf_page_raster,
+            page_composition::interfaces::get_page_composition_preview_layout,
+            page_composition::interfaces::export_page_composition,
+            settings::interfaces::load_settings,
+            settings::interfaces::save_settings,
         ])
         .run(::tauri::generate_context!())
         .expect("error while running tauri application");

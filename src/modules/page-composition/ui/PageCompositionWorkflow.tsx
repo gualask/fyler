@@ -1,5 +1,7 @@
-import { type ReactNode, useCallback, useMemo, useRef } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
+import { ProtectedPdfPasswordDialog } from '@/capabilities/document-sources/protected-pdf-password-dialog';
 import { PdfCacheProvider } from '@/infrastructure/pdfjs';
+import type { PageCompositionSessionDiagnostics } from '@/shared/contracts/workflow-diagnostics';
 import { useTranslation } from '@/shared/i18n';
 import {
     type PageCompositionNotifications,
@@ -11,7 +13,7 @@ import {
     usePageCompositionSourceAcquisition,
 } from '../application';
 import type { CompositionRegionKey, PageComposition } from '../model';
-import { CompositionPasswordDialog, DiscardCompositionDialog } from './CompositionDialogs';
+import { DiscardCompositionDialog } from './CompositionDialogs';
 import { CompositionPreview } from './CompositionPreview';
 import { CompositionSettingsPanel } from './CompositionSettingsPanel';
 import { PageCompositionHeader } from './PageCompositionHeader';
@@ -19,6 +21,7 @@ import { PdfPagePicker } from './PdfPagePicker';
 
 type PageCompositionWorkflowProps = {
     notifications: PageCompositionNotifications;
+    onDiagnosticsChange?: (snapshot: PageCompositionSessionDiagnostics) => void;
     onExit: () => void;
     renderSettingsMenu: () => ReactNode;
     renderAlwaysOnTopControl: () => ReactNode;
@@ -45,6 +48,29 @@ function useRegionFocus() {
         window.requestAnimationFrame(() => ref.current?.focus());
     }, []);
     return { regionRefs, focusRegion };
+}
+
+/** Publishes what a support report says about this workflow: its two sides and its settings. */
+function useCompositionDiagnostics(
+    composition: PageComposition,
+    output: ReturnType<typeof usePageCompositionExport>,
+    onDiagnosticsChange?: (snapshot: PageCompositionSessionDiagnostics) => void,
+) {
+    const front = composition.regions.top.source?.kind ?? null;
+    const back = composition.regions.bottom.source?.kind ?? null;
+    const { layout } = composition;
+    const { outputFormat, preset, jpegQuality } = output;
+    useEffect(() => {
+        onDiagnosticsChange?.({
+            workflow: 'page-composition',
+            front,
+            back,
+            layout,
+            outputFormat,
+            optimizationPreset: preset,
+            jpegQuality,
+        });
+    }, [onDiagnosticsChange, front, back, layout, outputFormat, preset, jpegQuality]);
 }
 
 function CompositionWorkspace({
@@ -89,22 +115,18 @@ function CompositionWorkspace({
 
 function WorkflowDialogs({
     picker,
-    password,
+    passwordDialog,
     discardOpen,
     onCancelPicker,
     onConfirmPdfPage,
-    onCancelPassword,
-    onUnlockPdf,
     onCancelDiscard,
     onDiscard,
 }: {
     picker: ReturnType<typeof usePageCompositionSourceAcquisition>['picker'];
-    password: ReturnType<typeof usePageCompositionSourceAcquisition>['password'];
+    passwordDialog: ReturnType<typeof usePageCompositionSourceAcquisition>['passwordDialog'];
     discardOpen: boolean;
     onCancelPicker: () => void;
     onConfirmPdfPage: (pageNum: number) => Promise<void>;
-    onCancelPassword: () => void;
-    onUnlockPdf: (password: string) => Promise<boolean>;
     onCancelDiscard: () => void;
     onDiscard: () => void;
 }) {
@@ -117,13 +139,7 @@ function WorkflowDialogs({
                     onConfirm={onConfirmPdfPage}
                 />
             ) : null}
-            {password ? (
-                <CompositionPasswordDialog
-                    file={password.file}
-                    onCancel={onCancelPassword}
-                    onUnlock={onUnlockPdf}
-                />
-            ) : null}
+            <ProtectedPdfPasswordDialog state={passwordDialog} />
             {discardOpen ? (
                 <DiscardCompositionDialog onCancel={onCancelDiscard} onDiscard={onDiscard} />
             ) : null}
@@ -133,6 +149,7 @@ function WorkflowDialogs({
 
 function PageCompositionWorkflowContent({
     notifications,
+    onDiagnosticsChange,
     onExit,
     renderSettingsMenu,
     renderAlwaysOnTopControl,
@@ -144,6 +161,7 @@ function PageCompositionWorkflowContent({
     const { composition, compositionRef, commit, releaseFiles, discardComposition } =
         useOwnedComposition();
     const output = usePageCompositionExport(compositionRef, notifications);
+    useCompositionDiagnostics(composition, output, onDiagnosticsChange);
     const { layout, status, setStatus } = useCompositionPreview(
         composition,
         compositionPort,
@@ -156,25 +174,17 @@ function PageCompositionWorkflowContent({
     );
     const exit = useCompositionExit(compositionRef, discardComposition, onExit);
     const { regionRefs, focusRegion } = useRegionFocus();
-    const {
-        picker,
-        password,
-        dragRegion,
-        chooseSource,
-        cancelPicker,
-        confirmPdfPage,
-        unlockPdf,
-        cancelPassword,
-    } = usePageCompositionSourceAcquisition({
-        notifications,
-        compositionRef,
-        regionRefs,
-        commit,
-        releaseFiles,
-        focusRegion,
-        setStatus,
-        dropDisabled: exit.discardOpen,
-    });
+    const { picker, passwordDialog, dragRegion, chooseSource, cancelPicker, confirmPdfPage } =
+        usePageCompositionSourceAcquisition({
+            notifications,
+            compositionRef,
+            regionRefs,
+            commit,
+            releaseFiles,
+            focusRegion,
+            setStatus,
+            dropDisabled: exit.discardOpen,
+        });
     return (
         <div
             className="flex h-screen flex-col overflow-hidden bg-ui-bg text-ui-text"
@@ -204,12 +214,10 @@ function PageCompositionWorkflowContent({
             </p>
             <WorkflowDialogs
                 picker={picker}
-                password={password}
+                passwordDialog={passwordDialog}
                 discardOpen={exit.discardOpen}
                 onCancelPicker={cancelPicker}
                 onConfirmPdfPage={confirmPdfPage}
-                onCancelPassword={cancelPassword}
-                onUnlockPdf={unlockPdf}
                 onCancelDiscard={exit.closeDiscard}
                 onDiscard={exit.discardAndExit}
             />
