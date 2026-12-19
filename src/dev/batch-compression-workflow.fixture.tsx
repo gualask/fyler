@@ -11,7 +11,6 @@ import { BatchCompressionHeader } from '@/modules/batch-compression/ui/BatchComp
 import { BatchSettingsPanel } from '@/modules/batch-compression/ui/batch-settings-panel';
 import { BatchSourceList } from '@/modules/batch-compression/ui/batch-source-list';
 import {
-    compressionResult,
     DESTINATION,
     fixtureResults,
     initialBatchState,
@@ -46,7 +45,7 @@ export function BatchCompressionWorkflowFixturePage() {
         const results = fixtureResults(runnable, false);
         dispatch({
             type: 'runCompleted',
-            result: compressionResult(results),
+            result: { files: results },
             settings: state.settings,
         });
         controls.recordAction('compression-completed');

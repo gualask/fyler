@@ -92,7 +92,4 @@ fn signed_pdf_is_skipped_without_stopping_a_mixed_batch() {
     assert_eq!(result.files[1].status, BatchFileStatus::AlreadyOptimized);
     assert_eq!(filesystem.get("destination/plain.pdf").unwrap(), plain_pdf);
     assert_eq!(result.files[2].status, BatchFileStatus::Compressed);
-    assert_eq!(result.summary.skipped, 1);
-    assert_eq!(result.summary.compressed, 1);
-    assert_eq!(result.summary.already_optimized, 1);
 }

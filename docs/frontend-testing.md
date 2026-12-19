@@ -37,7 +37,7 @@ Use `pnpm tauri:dev` when you need native windowing, OS integrations, or plugin-
 The dev surface treats the browser viewport as the Fyler window: a fixture fills the viewport, so
 a browser or Playwright `resize` maps 1:1 to the rendered size and screenshots stay faithful. It
 clamps to the normal window minimum and shows a warning banner below it, since smaller layouts are
-not representative of production. See `src/dev/DevModeShell.tsx`.
+not representative of production. See `src/dev/dev-mode/DevModeShell.tsx`.
 
 ## LLM verification contract
 
@@ -58,8 +58,9 @@ use fixture data attributes only for readiness and action completion. The fixtur
 
 ## Fixture conventions
 
-- keep fixtures under `src/dev/`
-- register fixtures in `src/dev/index.tsx`
+- keep fixtures under `src/dev/`, and their sample files in `src/dev/assets/`, which Rust tests
+  read too: what is in `public/` ships with the app
+- register fixtures in `src/dev/fixture-registry.tsx`
 - expose fixtures through the `dev` query-string parameter
 - keep names minimal and scenario-based
 - keep fixtures isolated from Tauri dependencies when the goal is layout or DOM inspection
@@ -82,7 +83,7 @@ use fixture data attributes only for readiness and action completion. The fixtur
 | `?dev=feedback-overlays` | Opens feedback overlay fixtures. Use `&view=progress`, `progress-indeterminate`, `toast-success`, or `toast-warning`. |
 | `?dev=final-document` | Opens the populated final-document fixture. |
 | `?dev=page-picker` | Opens the PDF page-picker fixture. Use `&mode=image` for the image panel. |
-| `?dev=update-dialog` | Opens the update dialog fixture. Use `&view=installing` or `error` for alternate states. |
+| `?dev=update-dialog` | Opens the update dialog fixture. Use `&view=workflow-open`, `installing`, or `error` for alternate states. |
 | `?dev=error-boundary` | Opens the app error boundary fallback fixture. Use `&message=...` to override the crash text. |
 
 The workflow fixtures cover browser-visible state and local interaction only. Native file dialogs,
@@ -117,8 +118,8 @@ This section is the coverage map for frontend review. It does not track pass or 
 | Workspace | Empty state | Normal app with empty session, `?dev=runtime-app`, `?dev=workspace-empty` |
 | Header | App header | Normal app, `?dev=runtime-app`, `?dev=workspace-shell`, `?dev=workspace-empty` |
 | Header | Settings menu | Toolbar -> `Settings`, `?dev=runtime-app`, `?dev=workspace-shell` |
-| Header | Theme submenu | `Settings` -> `Theme`, `?dev=runtime-app`, `?dev=workspace-shell` |
-| Header | Language submenu | `Settings` -> `Language`, `?dev=runtime-app`, `?dev=workspace-shell` |
+| Header | Language, theme, and color toggles | Toolbar -> `Settings`, `?dev=runtime-app`, `?dev=workspace-shell` |
+| Header | Version and update check | Toolbar -> `Settings`, `?dev=workflow-create-pdf` (standalone variant), `?dev=workflow-front-back` |
 | Header | Always-on-top pin | Normal app, `?dev=runtime-app` |
 | Preview | Preview modal | `Open preview`, `?dev=preview-modal` |
 | Preview | Toolbar preview | Preview modal -> toolbar, `?dev=preview-modal` |
@@ -188,13 +189,15 @@ This section is the coverage map for frontend review. It does not track pass or 
 | Batch compression | Review mixed outcomes | Completed run | compressed, already optimized, skipped, and failed result states |
 | Support | Copy diagnostics | Support dialog -> `Copy diagnostics` | real clipboard |
 | Support | Save diagnostics | Support dialog -> `Save diagnostics...` | `save_text_file` |
-| Support | Open prefilled GitHub issue | Support dialog -> `Open GitHub issue` | `open_external_url` with prefilled URL |
-| Support | Blank GitHub issue fallback | Issue body too long | base URL fallback, warning toast |
+| Support | Open prefilled GitHub issue | Support dialog -> `Open GitHub issue` | `open_new_issue`, prefilled form |
+| Support | Blank GitHub issue fallback | Issue body too long | `open_new_issue`, blank form, warning toast |
 | Overlay | Runtime toast | Real success / warning events | toast mount/unmount, timing |
 | Overlay | Runtime progress modal | Real file-opening / export progress | determinate and indeterminate progress |
-| Updates | No update available | Normal startup | `checkForUpdate` null path |
+| Updates | No update available | Normal startup, `Settings` -> `Check for updates` | `checkForUpdate` null path, up-to-date status |
+| Updates | Check fails | Offline, `Settings` -> `Check for updates` | failed status, `update` diagnostic entry |
+| Updates | Download latest release | Standalone build, `Settings` -> `Download the latest version` | `open_latest_release` |
 | Updates | Update available dialog | Real available update or controlled mock | available state |
-| Updates | Dismiss update | `Not now` | dismissed state |
+| Updates | Dismiss update | `Not now` | dismissed state, offered again by the next check |
 | Updates | Download/install update | `Update` | updater plugin, progress |
 | Updates | Update error | Failure during install | shown error, diagnostics |
 | Error handling | Error boundary UI | Unhandled error in app | fallback UI, reload action |

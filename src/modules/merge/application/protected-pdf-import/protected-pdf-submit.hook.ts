@@ -3,6 +3,7 @@ import {
     passwordDialogError,
     unlockFailureSeverity,
 } from '@/capabilities/document-sources/protected-pdf-password-dialog';
+import type { RecordDiagnostic } from '@/shared/diagnostics';
 import type { ShowNextPasswordImportOrFinish } from './protected-pdf-dialog-controller.hook';
 import type { ProtectedPdfPasswordDialogData } from './protected-pdf-dialog-state';
 import {
@@ -10,7 +11,6 @@ import {
     currentPasswordImport,
     type PasswordSubmission,
     passwordSubmissionFromDialog,
-    type RecordDiagnostic,
     type UnlockProtectedPdf,
     unlockRemainingWithPassword,
 } from './protected-pdf-import.logic';

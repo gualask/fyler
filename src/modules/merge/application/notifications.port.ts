@@ -13,6 +13,9 @@ export type MergeNotificationsApi = {
     beginOpeningFiles: () => boolean;
     finishOpeningFiles: () => void;
     beginMerge: () => boolean;
+    /** Ends the merge as completed: its progress closes on a full bar. */
+    completeMerge: () => void;
+    /** Ends the merge unless `completeMerge` already did. */
     finishMerge: () => void;
 
     showExportCompleted: () => void;

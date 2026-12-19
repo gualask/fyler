@@ -65,7 +65,6 @@ export type BatchRunProgress = {
 
 export type BatchCompressionResult = {
     files: BatchFileResult[];
-    summary: BatchSummary;
 };
 
 export type BatchCompressionRequest = {

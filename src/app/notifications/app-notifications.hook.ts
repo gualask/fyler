@@ -21,9 +21,15 @@ import {
     appNotificationsReducer,
     initialAppNotificationsState,
     type LoadingState,
+    type OperationProgressState,
     type StatusState,
 } from './app-notifications.reducer';
-import type { AppStatusTone, AppToastTone, NotificationsApi } from './app-notifications.types';
+import type {
+    AppStatusTone,
+    AppToastTone,
+    NotificationsApi,
+    ProgressCompletion,
+} from './app-notifications.types';
 import { useGlobalErrorHandlers } from './global-error-handlers.hook';
 import { formatImportWarning, formatUserFacingError } from './notification-messages';
 import { useTauriNotificationEvents } from './tauri-notification-events.hook';
@@ -123,6 +129,15 @@ function useNotificationActions(
         [dispatch, loadingOwnerRef],
     );
 
+    const endOperation = useCallback(
+        (operation: OperationProgressState['operation'], completed: boolean) => {
+            if (loadingOwnerRef.current !== 'operation-progress') return;
+            loadingOwnerRef.current = null;
+            dispatch({ type: 'finish-operation', operation, completed });
+        },
+        [dispatch, loadingOwnerRef],
+    );
+
     const beginMerge = useCallback(() => {
         if (loadingOwnerRef.current !== null) return false;
         loadingOwnerRef.current = 'operation-progress';
@@ -130,11 +145,8 @@ function useNotificationActions(
         return true;
     }, [dispatch, loadingOwnerRef]);
 
-    const finishMerge = useCallback(() => {
-        if (loadingOwnerRef.current !== 'operation-progress') return;
-        loadingOwnerRef.current = null;
-        dispatch({ type: 'finish-operation', operation: 'merge' });
-    }, [dispatch, loadingOwnerRef]);
+    const completeMerge = useCallback(() => endOperation('merge', true), [endOperation]);
+    const finishMerge = useCallback(() => endOperation('merge', false), [endOperation]);
 
     const beginPageComposition = useCallback(() => {
         if (loadingOwnerRef.current !== null) return false;
@@ -143,11 +155,14 @@ function useNotificationActions(
         return true;
     }, [dispatch, loadingOwnerRef]);
 
-    const finishPageComposition = useCallback(() => {
-        if (loadingOwnerRef.current !== 'operation-progress') return;
-        loadingOwnerRef.current = null;
-        dispatch({ type: 'finish-operation', operation: 'page-composition' });
-    }, [dispatch, loadingOwnerRef]);
+    const completePageComposition = useCallback(
+        () => endOperation('page-composition', true),
+        [endOperation],
+    );
+    const finishPageComposition = useCallback(
+        () => endOperation('page-composition', false),
+        [endOperation],
+    );
 
     const showExportCompleted = useCallback(() => {
         dispatch({ type: 'show-export-completed' });
@@ -182,8 +197,10 @@ function useNotificationActions(
         updateOpeningFilesProgress,
         finishOpeningFiles,
         beginMerge,
+        completeMerge,
         finishMerge,
         beginPageComposition,
+        completePageComposition,
         finishPageComposition,
         showExportCompleted,
         showExportCompletedWithOptimizationWarning,
@@ -223,14 +240,33 @@ function statusToneFor(status: StatusState | null): AppStatusTone | null {
 function loadingMessageFor(loading: LoadingState | null, t: Translate): string | null {
     if (!loading) return null;
     if (loading.kind === 'opening-files') return t('progress.openingFiles');
-    if (loading.operation === 'page-composition') {
+    return operationMessageFor(loading, t);
+}
+
+function operationMessageFor(operation: OperationProgressState, t: Translate): string {
+    if (operation.operation === 'page-composition') {
         return t(
             PAGE_COMPOSITION_PROGRESS_TRANSLATION_KEYS[
-                loading.phase as PageCompositionProgressPhase
+                operation.phase as PageCompositionProgressPhase
             ],
         );
     }
-    return t(MERGE_PROGRESS_TRANSLATION_KEYS[loading.phase as MergeProgressPhase]);
+    return t(MERGE_PROGRESS_TRANSLATION_KEYS[operation.phase as MergeProgressPhase]);
+}
+
+function progressCompletionFor(
+    completed: OperationProgressState | null,
+    t: Translate,
+): ProgressCompletion | null {
+    if (!completed) return null;
+    return {
+        message: operationMessageFor(completed, t),
+        progressLabel: operationProgressLabelFor(completed),
+    };
+}
+
+function operationProgressLabelFor(operation: OperationProgressState): string {
+    return `${operation.percentage}%`;
 }
 
 function loadingProgressFor(loading: LoadingState | null): number | undefined {
@@ -242,7 +278,7 @@ function loadingProgressFor(loading: LoadingState | null): number | undefined {
 
 function loadingProgressLabelFor(loading: LoadingState | null, t: Translate): string | undefined {
     if (!loading) return undefined;
-    if (loading.kind === 'operation-progress') return `${loading.percentage}%`;
+    if (loading.kind === 'operation-progress') return operationProgressLabelFor(loading);
     if (!loading.total) return undefined;
     return t('progress.filesProcessed', {
         completed: loading.completed ?? 0,
@@ -253,7 +289,7 @@ function loadingProgressLabelFor(loading: LoadingState | null, t: Translate): st
 export function useAppNotifications(): NotificationsApi {
     const { t, tp } = useTranslation();
     const [state, dispatch] = useReducer(appNotificationsReducer, initialAppNotificationsState);
-    const { status, loading } = state;
+    const { status, loading, completedOperation } = state;
     const loadingOwnerRef = useRef<LoadingOwner | null>(loading?.kind ?? null);
     loadingOwnerRef.current = loading?.kind ?? null;
 
@@ -272,6 +308,7 @@ export function useAppNotifications(): NotificationsApi {
             loading?.kind === 'opening-files' && (loading.total ?? 0) > 0
                 ? t('progress.elapsedTime')
                 : undefined,
+        progressCompletion: progressCompletionFor(completedOperation, t),
         ...actions,
     };
 }

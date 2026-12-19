@@ -1,6 +1,6 @@
 [package]
 name = "fyler"
-version = "2.0.0"
+version = "2.1.0"
 description = "Local desktop app for assembling, arranging, and compressing PDFs and images."
 authors = ["gualask"]
 license = "MIT"
@@ -21,7 +21,7 @@ tauri-build = { version = "2", features = [] }
 
 [features]
 default = ["updater"]
-updater = []
+updater = ["dep:tauri-plugin-process", "dep:tauri-plugin-updater"]
 
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset"] }
@@ -42,8 +42,8 @@ jpeg-decoder = { version = "0.3", default-features = false }
 jpeg-encoder = { version = "0.7", default-features = false, features = ["std"] }
 webpx = { version = "0.4.0", default-features = false, features = ["decode", "encode", "icc", "std"] }
 url = "2"
-tauri-plugin-updater = "2"
-tauri-plugin-process = "2"
+tauri-plugin-updater = { version = "2", optional = true }
+tauri-plugin-process = { version = "2", optional = true }
 
 [dev-dependencies]
 webpx = { version = "0.4.0", default-features = false, features = ["animation", "decode", "encode", "icc", "std"] }

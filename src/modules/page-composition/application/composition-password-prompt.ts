@@ -6,8 +6,8 @@ import {
     type UnlockFailure,
     unlockFailureSeverity,
 } from '@/capabilities/document-sources/protected-pdf-password-dialog';
+import type { DiagnosticEvent } from '@/shared/diagnostics';
 import type { CompositionRegionKey } from '../model';
-import type { DiagnosticEvent } from './page-composition-diagnostics';
 
 /** The protected PDF a region is waiting for. */
 export type PasswordRequest = { region: CompositionRegionKey; file: PasswordProtectedFile };

@@ -7,6 +7,7 @@ import { afterEach, test, vi } from 'vitest';
 import { ProgressModal } from './ProgressModal';
 import {
     createProgressModalTimingController,
+    PROGRESS_MODAL_COMPLETED_HOLD_MS,
     PROGRESS_MODAL_MIN_VISIBLE_MS,
     PROGRESS_MODAL_SHOW_DELAY_MS,
 } from './progress-modal-timing';
@@ -106,6 +107,36 @@ test('keeps a shown progress modal visible for the configured minimum', () => {
     assert.equal(onHide.mock.calls.length, 0);
 
     vi.advanceTimersByTime(1);
+    assert.equal(onHide.mock.calls.length, 1);
+});
+
+test('keeps a completed task on screen long enough to see its bar fill', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const { controller, onHide } = createTimingHarness();
+
+    controller.setActive(true);
+    vi.advanceTimersByTime(PROGRESS_MODAL_SHOW_DELAY_MS + PROGRESS_MODAL_MIN_VISIBLE_MS);
+    controller.complete();
+    vi.advanceTimersByTime(PROGRESS_MODAL_COMPLETED_HOLD_MS - 1);
+
+    assert.equal(onHide.mock.calls.length, 0);
+
+    vi.advanceTimersByTime(1);
+    assert.equal(onHide.mock.calls.length, 1);
+});
+
+test('does not show a task that completes inside the delay', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const { controller, onShow, onHide } = createTimingHarness();
+
+    controller.setActive(true);
+    vi.advanceTimersByTime(PROGRESS_MODAL_SHOW_DELAY_MS - 1);
+    controller.complete();
+    vi.advanceTimersByTime(PROGRESS_MODAL_COMPLETED_HOLD_MS);
+
+    assert.equal(onShow.mock.calls.length, 0);
     assert.equal(onHide.mock.calls.length, 1);
 });
 

@@ -139,6 +139,8 @@ export function ProgressModal({
 
 type TimedProgressModalProps = Omit<Props, 'message' | 'elapsedStartedAt'> & {
     message: string | null;
+    /** Set when the task completed: the closing modal shows it on a full bar. */
+    completion?: Pick<Props, 'message' | 'progressLabel'> | null;
 };
 
 function useTimedProgressModal({
@@ -146,11 +148,13 @@ function useTimedProgressModal({
     progress,
     progressLabel,
     elapsedTimeLabel,
+    completion,
 }: TimedProgressModalProps): Props | null {
     const [isVisible, setIsVisible] = useState(false);
     const [processingStartedAt, setProcessingStartedAt] = useState<number | null>(null);
     const latestDisplayedRequestRef = useRef<Props | null>(null);
     const active = message !== null;
+    const completed = !active && Boolean(completion);
     const timingControllerRef = useRef<ReturnType<
         typeof createProgressModalTimingController
     > | null>(null);
@@ -186,15 +190,21 @@ function useTimedProgressModal({
     }
 
     useEffect(() => {
+        if (completed) {
+            timingController.complete();
+            return;
+        }
         timingController.setActive(active);
-    }, [active, timingController]);
+    }, [active, completed, timingController]);
 
     useEffect(() => {
         return () => timingController.dispose();
     }, [timingController]);
 
     if (!isVisible) return null;
-    return currentRequest ?? latestDisplayedRequestRef.current;
+    if (currentRequest) return currentRequest;
+    const lastShown = latestDisplayedRequestRef.current;
+    return lastShown && completion ? { ...lastShown, ...completion, progress: 100 } : lastShown;
 }
 
 export function TimedProgressModal(props: TimedProgressModalProps) {

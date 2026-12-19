@@ -1,15 +1,13 @@
-import type { DiagnosticEntry } from '../../shared/diagnostics/diagnostics.types';
+import type { DiagnosticEvent } from '../../shared/diagnostics/diagnostics.types';
 import type { AppBoundaryError } from './AppErrorBoundary';
 
-export function toReactBoundaryDiagnostic(
-    error: AppBoundaryError,
-): Omit<DiagnosticEntry, 'id' | 'timestamp'> {
+export function toReactBoundaryDiagnostic(error: AppBoundaryError): DiagnosticEvent {
     const componentStack = compactComponentStack(error.componentStack);
     const diagnostic = {
         category: 'app',
         severity: 'error',
         message: `React error boundary caught an error: ${error.message}`,
-    } satisfies Omit<DiagnosticEntry, 'id' | 'timestamp' | 'metadata'>;
+    } satisfies DiagnosticEvent;
 
     if (!componentStack) {
         return diagnostic;

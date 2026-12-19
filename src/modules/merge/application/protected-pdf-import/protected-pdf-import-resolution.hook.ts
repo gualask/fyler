@@ -1,7 +1,8 @@
 import { useCallback, useRef } from 'react';
 import type { OpenFilesResult, SourceFile } from '@/capabilities/document-sources';
+import type { RecordDiagnostic } from '@/shared/diagnostics';
 import type { ShowCurrentPasswordImport } from './protected-pdf-dialog-controller.hook';
-import type { PendingPasswordImport, RecordDiagnostic } from './protected-pdf-import.logic';
+import type { PendingPasswordImport } from './protected-pdf-import.logic';
 import type { PendingPasswordImportRef } from './protected-pdf-import.refs';
 
 export function useProtectedPdfImportResolution({

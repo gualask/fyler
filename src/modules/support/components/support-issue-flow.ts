@@ -1,3 +1,5 @@
+import type { NewIssueForm } from '../support.port';
+
 export async function openSupportIssue({
     title,
     body,
@@ -7,13 +9,10 @@ export async function openSupportIssue({
     title: string;
     body: string;
     copyDiagnostics: () => Promise<void>;
-    openGitHubIssue: (params: {
-        title: string;
-        body: string;
-    }) => Promise<'prefilled' | 'blank_fallback'>;
+    openGitHubIssue: (params: { title: string; body: string }) => Promise<NewIssueForm>;
 }): Promise<{
     diagnosticsCopied: boolean;
-    openResult: 'prefilled' | 'blank_fallback';
+    openResult: NewIssueForm;
 }> {
     let diagnosticsCopied = true;
 

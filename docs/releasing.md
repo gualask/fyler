@@ -17,7 +17,7 @@ Move the relevant entries from `Unreleased` in `CHANGELOG.md` into a heading for
 
 Review the public documentation for changes to workflows, supported formats, privacy behavior,
 downloads, and build prerequisites. Release assets should represent every primary workflow described
-by the README.
+by the README, whose download table names the files attached to a release.
 
 ## 2. Verify the release candidate
 
@@ -43,8 +43,9 @@ pnpm tauri:build
 ```
 
 Verify the task home, all three workflows, file dialogs and drag-and-drop, successful exports,
-failure feedback, support diagnostics, and the update dialog. On Windows, also verify the standalone
-build with `pnpm tauri:build:standalone`.
+failure feedback, support diagnostics, the version and update check in Settings, and the update
+dialog. On Windows, also verify the standalone build with `pnpm tauri:build:standalone`, whose
+Settings menu links to the latest release instead of checking for updates.
 
 ## 3. Tag and publish
 
@@ -66,12 +67,15 @@ The release workflow then:
 5. generates and uploads `SHA256SUMS.txt` for every release asset;
 6. publishes the GitHub release after every build and checksum job succeeds.
 
-The repository must provide `TAURI_SIGNING_PRIVATE_KEY` and
-`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets for updater artifact signing. The workflow uses the
-repository `GITHUB_TOKEN` for release creation and uploads.
+The repository must provide the `TAURI_SIGNING_PRIVATE_KEY` secret for updater artifact signing. The
+workflow also reads `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, which is needed only for a key protected by
+a password. The workflow uses the repository `GITHUB_TOKEN` for release creation and uploads.
 
-Tauri updater signatures are separate from Windows code signing. Until Windows code signing is
-configured, Windows builds may trigger Microsoft Defender SmartScreen.
+Tauri updater signatures are separate from platform code signing. Until Windows code signing is
+configured, Windows builds may trigger Microsoft Defender SmartScreen. The macOS app has an ad-hoc
+signature (`signingIdentity` in `src-tauri/tauri.conf.json`) and is not notarized: macOS blocks its
+first opening, and the user allows it in System Settings. Without the ad-hoc signature the bundle
+does not pass `codesign --verify`, and macOS can report a downloaded app as damaged.
 
 ## 4. Verify publication
 
@@ -81,6 +85,7 @@ After the workflow succeeds:
 - confirm that every expected platform asset is present;
 - confirm that `latest.json` is attached for the updater;
 - confirm that `SHA256SUMS.txt` is attached and matches the downloaded assets;
+- confirm that `codesign --verify --deep --strict` accepts the downloaded macOS app;
 - install a release artifact on each available platform and complete a short export smoke test;
 - start the previous Fyler release and verify that it offers the new update.
 

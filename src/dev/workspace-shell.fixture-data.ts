@@ -1,9 +1,12 @@
 import type { SourceFile } from '@/capabilities/document-sources';
+import landscapeUrl from './assets/landscape.jpg';
+import sampleDocumentUrl from './assets/sample-document.pdf';
+import sampleImageUrl from './assets/sample-image.jpg';
 
 const WORKSPACE_SHELL_FIXTURE_FILES: SourceFile[] = [
     {
         id: 'fixture-pdf-contract',
-        originalPath: '/fixtures/sample-document.pdf',
+        originalPath: sampleDocumentUrl,
         name: 'contract-draft.pdf',
         byteSize: 2_450_000,
         pageCount: 12,
@@ -11,7 +14,7 @@ const WORKSPACE_SHELL_FIXTURE_FILES: SourceFile[] = [
     },
     {
         id: 'fixture-pdf-invoice',
-        originalPath: '/fixtures/sample-document.pdf',
+        originalPath: sampleDocumentUrl,
         name: 'invoice-042.pdf',
         byteSize: 840_000,
         pageCount: 3,
@@ -19,7 +22,7 @@ const WORKSPACE_SHELL_FIXTURE_FILES: SourceFile[] = [
     },
     {
         id: 'fixture-image-receipt',
-        originalPath: '/fixtures/sample-image.jpg',
+        originalPath: sampleImageUrl,
         name: 'receipt.jpg',
         byteSize: 480_000,
         pageCount: 1,
@@ -27,7 +30,7 @@ const WORKSPACE_SHELL_FIXTURE_FILES: SourceFile[] = [
     },
     {
         id: 'fixture-image-scan',
-        originalPath: '/fixtures/landscape.jpg',
+        originalPath: landscapeUrl,
         name: 'notes-scan.png',
         byteSize: 1_120_000,
         pageCount: 1,
@@ -35,7 +38,7 @@ const WORKSPACE_SHELL_FIXTURE_FILES: SourceFile[] = [
     },
     {
         id: 'fixture-pdf-report',
-        originalPath: '/fixtures/sample-document.pdf',
+        originalPath: sampleDocumentUrl,
         name: 'monthly-report.pdf',
         byteSize: 5_600_000,
         pageCount: 28,

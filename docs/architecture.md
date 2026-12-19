@@ -112,11 +112,12 @@ Every module has the same three layers, each a file or a folder by its size:
   validation, export orchestration, and page-composition phases. It registers a confirmed
   PDF-page raster as a generated source.
 - `modules/batch_compression/` owns what is read when a file is selected, batch planning,
-  collision-safe output naming, run/session idempotency, per-file result aggregation, and the
-  compression of one standalone PDF or image. The image formats it takes and its source size
-  limits are written once in its application layer.
+  collision-safe output naming, run/session idempotency, per-file results, and the compression of
+  one standalone PDF or image. The image formats it takes and its source size limits are written
+  once in its application layer.
 - `modules/settings/` owns settings payload sanitization and its persistence port.
-- `modules/support/` owns support policy, diagnostics metadata, and its text-writer port.
+- `modules/support/` owns support policy, diagnostics metadata, its text-writer port, and the
+  addresses of the GitHub pages Fyler opens. The frontend names the page, never an address.
 
 ### Shared
 

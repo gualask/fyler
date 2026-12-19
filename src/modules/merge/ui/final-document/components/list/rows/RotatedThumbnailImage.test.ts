@@ -6,15 +6,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { test } from 'vitest';
 import { RotatedThumbnailImage } from './RotatedThumbnailImage';
 
-test('renders the first paint already rotated with no transition', () => {
+test('renders the first paint already rotated', () => {
     const markup = renderToStaticMarkup(
         createElement(RotatedThumbnailImage, {
-            src: '/fixtures/sample-image.jpg',
+            src: 'blob:sample-image.jpg',
             alt: '',
             imageRotation: 90,
         }),
     );
 
     assert.match(markup, /transform:rotate\(90deg\)/);
-    assert.match(markup, /transition:none/);
 });

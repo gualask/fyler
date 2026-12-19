@@ -1,13 +1,16 @@
 import { relaunch } from '@tauri-apps/plugin-process';
 import { check } from '@tauri-apps/plugin-updater';
 
+/** Without a limit the plugin waits forever on a stalled network. It does not apply to downloads. */
+const CHECK_TIMEOUT_MS = 15_000;
+
 export type AvailableUpdate = {
     version: string;
     downloadAndInstall: (onProgress: (pct: number | null) => void) => Promise<void>;
 };
 
 export async function checkForUpdate(): Promise<AvailableUpdate | null> {
-    const update = await check();
+    const update = await check({ timeout: CHECK_TIMEOUT_MS });
     if (!update) return null;
 
     return {

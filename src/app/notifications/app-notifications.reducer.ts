@@ -23,9 +23,13 @@ export type LoadingState =
           percentage: number;
       };
 
+export type OperationProgressState = Extract<LoadingState, { kind: 'operation-progress' }>;
+
 export interface AppNotificationsState {
     status: StatusState | null;
     loading: LoadingState | null;
+    /** The last operation that completed, on the full bar its progress window closes with. */
+    completedOperation: OperationProgressState | null;
 }
 
 export type AppNotificationsAction =
@@ -40,7 +44,7 @@ export type AppNotificationsAction =
           type: 'show-operation-progress';
           payload: MergeOperationProgressPayload | PageCompositionOperationProgressPayload;
       }
-    | { type: 'finish-operation'; operation: 'merge' | 'page-composition' }
+    | { type: 'finish-operation'; operation: 'merge' | 'page-composition'; completed: boolean }
     | { type: 'show-export-completed' }
     | { type: 'show-export-completed-with-optimization-warning'; count: number }
     | { type: 'show-toast'; tone: 'success' | 'warning'; message: string };
@@ -48,6 +52,7 @@ export type AppNotificationsAction =
 export const initialAppNotificationsState: AppNotificationsState = {
     status: null,
     loading: null,
+    completedOperation: null,
 };
 
 function statusForAction(action: AppNotificationsAction): StatusState | null | undefined {
@@ -96,7 +101,9 @@ export function appNotificationsReducer(
     action: AppNotificationsAction,
 ): AppNotificationsState {
     if (action.type === 'show-opening-files') {
-        return state.loading === null ? { ...state, loading: { kind: 'opening-files' } } : state;
+        return state.loading === null
+            ? { ...state, loading: { kind: 'opening-files' }, completedOperation: null }
+            : state;
     }
 
     if (action.type === 'show-import-progress') {
@@ -121,6 +128,7 @@ export function appNotificationsReducer(
                 phase: action.operation === 'merge' ? 'preparing-documents' : 'validating',
                 percentage: 0,
             },
+            completedOperation: null,
         };
     }
 
@@ -142,10 +150,18 @@ export function appNotificationsReducer(
     }
 
     if (action.type === 'finish-operation') {
-        return state.loading?.kind === 'operation-progress' &&
-            state.loading.operation === action.operation
-            ? { ...state, loading: null }
-            : state;
+        if (
+            state.loading?.kind !== 'operation-progress' ||
+            state.loading.operation !== action.operation
+        )
+            return state;
+        return {
+            ...state,
+            loading: null,
+            completedOperation: action.completed
+                ? { ...state.loading, phase: 'saving', percentage: 100 }
+                : null,
+        };
     }
 
     const status = statusForAction(action);

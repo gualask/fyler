@@ -1,5 +1,4 @@
 import {
-    type BatchCompressionResult,
     type BatchFileResult,
     type BatchSource,
     type BatchWorkspaceState,
@@ -8,33 +7,37 @@ import {
     DEFAULT_BATCH_SETTINGS,
     type PickedBatchSource,
 } from '@/modules/batch-compression/model';
+import heroUrl from './assets/hero.png';
+import landscapeUrl from './assets/landscape.jpg';
+import sampleDocumentUrl from './assets/sample-document.pdf';
+import sampleImageUrl from './assets/sample-image.jpg';
 
 export const DESTINATION = '/Users/example/Fyler compressed';
 
 export const PICKED_SOURCES: PickedBatchSource[] = [
     {
-        path: '/fixtures/sample-document.pdf',
+        path: sampleDocumentUrl,
         name: 'sample-document.pdf',
         originalBytes: 469_513,
         pageCount: 5,
     },
     {
-        path: '/fixtures/hero.png',
+        path: heroUrl,
         name: 'fyler-banner.png',
         originalBytes: 1_322_899,
         originalDimensions: { width: 1983, height: 793 },
     },
     {
-        path: '/fixtures/sample-image.jpg',
+        path: sampleImageUrl,
         name: 'sample-image.jpg',
         originalBytes: 53_932,
         originalDimensions: { width: 1140, height: 641 },
     },
     {
-        path: '/fixtures/video-demo.gif',
+        path: landscapeUrl,
         name: 'animated-preview.webp',
-        originalBytes: 4_384_913,
-        originalDimensions: { width: 1280, height: 720 },
+        originalBytes: 101_507,
+        originalDimensions: { width: 400, height: 640 },
     },
 ];
 
@@ -83,20 +86,6 @@ export function fixtureResults(sources: BatchSource[], issues: boolean): BatchFi
     });
 }
 
-export function compressionResult(files: BatchFileResult[]): BatchCompressionResult {
-    return {
-        files,
-        summary: {
-            compressed: files.filter((file) => file.status === 'compressed').length,
-            alreadyOptimized: files.filter((file) => file.status === 'alreadyOptimized').length,
-            skipped: files.filter((file) => file.status === 'skipped').length,
-            failed: files.filter((file) => file.status === 'failed').length,
-            originalBytes: files.reduce((total, file) => total + (file.originalBytes ?? 0), 0),
-            outputBytes: files.reduce((total, file) => total + (file.outputBytes ?? 0), 0),
-        },
-    };
-}
-
 export function initialBatchState(search: string): BatchWorkspaceState {
     const scenario = new URLSearchParams(search).get('state') ?? 'completed';
     const sources = scenario === 'empty' ? [] : createFixtureSources();
@@ -128,7 +117,7 @@ export function initialBatchState(search: string): BatchWorkspaceState {
 
     return batchWorkspaceReducer(state, {
         type: 'runCompleted',
-        result: compressionResult(results),
+        result: { files: results },
         settings: state.settings,
     });
 }

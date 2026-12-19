@@ -5,24 +5,15 @@ import {
     type DiagnosticEntry,
     type DiagnosticsSnapshot,
     formatDiagnosticsReport,
+    type RecordDiagnostic,
     toDiagnosticMessage,
     useDiagnostics,
 } from '@/shared/diagnostics';
 import { useTranslation } from '@/shared/i18n';
 import { type SupportPort, useSupportPort } from '../support.port';
-import { buildGitHubIssueOpenTarget } from './support-github-issue-url';
-
-const FALLBACK_APP_METADATA: AppMetadata = {
-    appName: 'Fyler',
-    version: 'unknown',
-    identifier: 'unknown',
-    platform: 'unknown',
-    arch: 'unknown',
-};
-
-type RecordDiagnostic = (entry: Omit<DiagnosticEntry, 'id' | 'timestamp'>) => void;
 
 interface Params {
+    appMetadata: AppMetadata;
     isDark: boolean;
     isAlwaysOnTop: boolean;
     /** What the open workflow published about itself; `null` on the home screen. */
@@ -30,7 +21,6 @@ interface Params {
 }
 
 type SnapshotOptions = Params & {
-    appMetadata: AppMetadata;
     entries: DiagnosticEntry[];
     locale: string;
 };
@@ -44,22 +34,6 @@ type GitHubIssueDraft = {
     title: string;
     body: string;
 };
-
-function useAppMetadata(record: RecordDiagnostic, supportPort: SupportPort): AppMetadata {
-    const [appMetadata, setAppMetadata] = useState<AppMetadata>(FALLBACK_APP_METADATA);
-
-    useEffect(() => {
-        record({ category: 'app', severity: 'info', message: 'App session started' });
-        void supportPort
-            .getAppMetadata()
-            .then((metadata) => setAppMetadata(metadata))
-            .catch(() => {
-                // Keep fallback metadata in dev or non-Tauri env.
-            });
-    }, [record, supportPort]);
-
-    return appMetadata;
-}
 
 function buildDiagnosticsSnapshot({
     appMetadata,
@@ -133,23 +107,22 @@ async function saveDiagnosticsReportFile(
     }
 }
 
-async function openGitHubIssueTarget(
+async function openNewIssue(
     { title, body }: GitHubIssueDraft,
     record: RecordDiagnostic,
     supportPort: SupportPort,
 ) {
-    const target = buildGitHubIssueOpenTarget({ title, body });
     try {
-        await supportPort.openExternalUrl(target.url);
+        const form = await supportPort.openNewIssue(title, body);
         record({
             category: 'support',
             severity: 'info',
             message:
-                target.kind === 'prefilled'
+                form === 'prefilled'
                     ? 'Opened GitHub new issue (prefilled)'
                     : 'Opened GitHub new issue (blank fallback)',
         });
-        return target.kind;
+        return form;
     } catch (error) {
         recordSupportError(record, 'Open GitHub new issue', error);
         throw error;
@@ -162,12 +135,15 @@ async function openGitHubIssueTarget(
  *
  * This hook also records notable events into the diagnostics stream.
  */
-export function useSupportDiagnostics({ isDark, isAlwaysOnTop, workflow }: Params) {
+export function useSupportDiagnostics({ appMetadata, isDark, isAlwaysOnTop, workflow }: Params) {
     const { locale } = useTranslation();
     const { entries, record } = useDiagnostics();
     const [isSupportDialogOpen, setIsSupportDialogOpen] = useState(false);
     const supportPort = useSupportPort();
-    const appMetadata = useAppMetadata(record, supportPort);
+
+    useEffect(() => {
+        record({ category: 'app', severity: 'info', message: 'App session started' });
+    }, [record]);
 
     const diagnosticsSnapshot = useMemo<DiagnosticsSnapshot>(
         () =>
@@ -208,7 +184,7 @@ export function useSupportDiagnostics({ isDark, isAlwaysOnTop, workflow }: Param
 
     const openGitHubIssue = useCallback(
         async (draft: GitHubIssueDraft) => {
-            return openGitHubIssueTarget(draft, record, supportPort);
+            return openNewIssue(draft, record, supportPort);
         },
         [record, supportPort],
     );

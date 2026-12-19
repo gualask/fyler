@@ -6,6 +6,7 @@ import {
     useDocumentSourcesPort,
 } from '@/capabilities/document-sources/source.port';
 import { usePdfCache } from '@/infrastructure/pdfjs';
+import type { DiagnosticEvent, RecordDiagnostic } from '@/shared/diagnostics';
 import { toDiagnosticMessage, useDiagnostics } from '@/shared/diagnostics';
 import { useTranslation } from '@/shared/i18n';
 import {
@@ -22,7 +23,6 @@ import {
     type PageCompositionPort,
     usePageCompositionPort,
 } from './page-composition.port';
-import type { DiagnosticEvent, RecordDiagnostic } from './page-composition-diagnostics';
 import { limitCompositionDropPaths } from './page-composition-drop-policy';
 import { rasterizePdfPage } from './pdf-page-raster';
 

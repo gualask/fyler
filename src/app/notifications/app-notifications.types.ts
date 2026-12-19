@@ -16,13 +16,18 @@ type PageCompositionNotificationsApi = AppNotificationsApi & {
     beginOpeningFiles: () => boolean;
     finishOpeningFiles: () => void;
     beginPageComposition: () => boolean;
+    completePageComposition: () => void;
     finishPageComposition: () => void;
     showExportCompleted: () => void;
 };
+
+/** The full bar the progress window of a completed operation closes with. */
+export type ProgressCompletion = { message: string; progressLabel: string };
 
 /** Concrete app implementation composed with workflow-owned consumer ports. */
 export type NotificationsApi = AppNotificationsApi &
     MergeNotificationsApi &
     PageCompositionNotificationsApi & {
         updateOpeningFilesProgress: (completed: number, total: number) => void;
+        progressCompletion: ProgressCompletion | null;
     };

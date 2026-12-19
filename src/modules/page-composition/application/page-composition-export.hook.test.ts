@@ -43,7 +43,7 @@ async function exportOnce({
 } = {}) {
     const recorded: Recorded[] = [];
     const shown: unknown[] = [];
-    const calls = { completed: 0, finished: 0 };
+    const calls = { completed: 0, progressCompleted: 0, finished: 0 };
     await runPageCompositionExport({
         composition,
         settings: { outputFormat: 'pdf', preset: 'balanced', jpegQuality: 90 },
@@ -56,6 +56,9 @@ async function exportOnce({
             beginOpeningFiles: () => true,
             finishOpeningFiles: () => undefined,
             beginPageComposition: () => true,
+            completePageComposition: () => {
+                calls.progressCompleted += 1;
+            },
             finishPageComposition: () => {
                 calls.finished += 1;
             },
@@ -97,6 +100,7 @@ describe('a front/back export leaves a trace for a support report', () => {
             },
         ]);
         assert.equal(calls.completed, 1);
+        assert.equal(calls.progressCompleted, 1);
     });
 
     test('a failed export records its cause, without the path, and still shows the error', async () => {
@@ -112,6 +116,7 @@ describe('a front/back export leaves a trace for a support report', () => {
         });
         assert.deepEqual(shown, [failure]);
         assert.equal(calls.completed, 0);
+        assert.equal(calls.progressCompleted, 0);
         assert.equal(calls.finished, 1);
     });
 

@@ -1,7 +1,7 @@
 {
     "name": "fyler",
     "private": true,
-    "version": "2.0.0",
+    "version": "2.1.0",
     "description": "Local desktop app for assembling, arranging, and compressing PDFs and images, built with Tauri 2.",
     "license": "MIT",
     "author": "gualask",

@@ -1,15 +1,26 @@
 import { useId, useRef } from 'react';
 import { useTranslation } from '@/shared/i18n';
 import { useModalFocus } from '@/shared/ui';
-import { useAppUpdater } from './app-updater.hook';
+import type { AppUpdaterApi } from './app-updater.hook';
 
 interface UpdateDialogViewProps {
     updateVersion: string | null;
     installing: boolean;
     progress: number | null;
     error: string | null;
+    /** Installing restarts the app, which drops what an open workflow has not exported. */
+    workflowOpen: boolean;
     onInstall: () => void;
     onDismiss: () => void;
+}
+
+function RestartWarning() {
+    const { t } = useTranslation();
+    return (
+        <p className="mt-3 rounded-lg bg-ui-warning-soft px-3 py-2 text-xs text-ui-warning-soft-text">
+            {t('update.restartWarning')}
+        </p>
+    );
 }
 
 function UpdateError({ error }: { error: string }) {
@@ -74,6 +85,7 @@ export function UpdateDialogView({
     installing,
     progress,
     error,
+    workflowOpen,
     onInstall,
     onDismiss,
 }: UpdateDialogViewProps) {
@@ -105,6 +117,7 @@ export function UpdateDialogView({
                     {t('update.message', { version: updateVersion ?? '' })}
                 </p>
 
+                {workflowOpen && !installing ? <RestartWarning /> : null}
                 {error ? <UpdateError error={error} /> : null}
                 {installing ? <UpdateProgress progress={progress} /> : null}
                 {!installing ? <UpdateActions onInstall={onInstall} onDismiss={onDismiss} /> : null}
@@ -113,27 +126,24 @@ export function UpdateDialogView({
     );
 }
 
-export function UpdateDialog() {
-    const {
-        updateAvailable,
-        updateVersion,
-        installing,
-        progress,
-        error,
-        downloadAndInstall,
-        dismiss,
-    } = useAppUpdater();
-
-    if (!updateAvailable) return null;
+export function UpdateDialog({
+    updater,
+    workflowOpen,
+}: {
+    updater: AppUpdaterApi;
+    workflowOpen: boolean;
+}) {
+    if (!updater.isDialogOpen) return null;
 
     return (
         <UpdateDialogView
-            updateVersion={updateVersion}
-            installing={installing}
-            progress={progress}
-            error={error}
-            onInstall={() => void downloadAndInstall()}
-            onDismiss={dismiss}
+            updateVersion={updater.updateVersion}
+            installing={updater.installing}
+            progress={updater.progress}
+            error={updater.error}
+            workflowOpen={workflowOpen}
+            onInstall={() => void updater.downloadAndInstall()}
+            onDismiss={updater.dismiss}
         />
     );
 }

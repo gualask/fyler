@@ -14,6 +14,12 @@ export interface DiagnosticEntry {
     metadata?: Record<string, DiagnosticMetadataValue>;
 }
 
+/** What a caller reports; the provider stamps it into an entry. */
+export type DiagnosticEvent = Omit<DiagnosticEntry, 'id' | 'timestamp'>;
+
+/** Keeps an event for a support report. */
+export type RecordDiagnostic = (event: DiagnosticEvent) => void;
+
 export interface AppMetadata {
     appName: string;
     version: string;

@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useState } from 'react';
 
 import { DEFAULT_JPEG_QUALITY } from '@/capabilities/compression-profiles';
+import type { RecordDiagnostic } from '@/shared/diagnostics';
 import { toDiagnosticMessage, useDiagnostics } from '@/shared/diagnostics';
 import { useTranslation } from '@/shared/i18n';
 import {
@@ -13,7 +14,6 @@ import {
 } from '../model';
 import type { PageCompositionNotifications } from './page-composition.port';
 import { type PageCompositionPort, usePageCompositionPort } from './page-composition.port';
-import type { RecordDiagnostic } from './page-composition-diagnostics';
 
 type ExportSettings = {
     outputFormat: CompositionOutputFormat;
@@ -67,6 +67,7 @@ export async function runPageCompositionExport({
                 settings.jpegQuality,
             ),
         );
+        notifications.completePageComposition();
         record({
             category: 'export',
             severity: 'info',

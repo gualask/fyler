@@ -84,6 +84,7 @@ describe('focused native adapters', () => {
         const { tauriBatchCompression } = await import('./tauri-batch-compression');
         const { tauriMergeExport } = await import('./tauri-merge');
         const { tauriSupport } = await import('./tauri-support');
+        const { openLatestRelease } = await import('./latest-release');
 
         await tauriDocumentSources.openFilesDialog('Documents and images');
         await tauriDocumentSources.openFilesFromPaths(['/tmp/example.pdf']);
@@ -123,7 +124,8 @@ describe('focused native adapters', () => {
         );
         await tauriSupport.getAppMetadata();
         await tauriSupport.saveTextFile('diagnostics.txt', 'Text', 'report');
-        await tauriSupport.openExternalUrl('https://example.com');
+        await tauriSupport.openNewIssue('Export failed', 'Details');
+        await openLatestRelease();
 
         assert.deepEqual(invokeCalls, [
             { command: 'open_files_dialog', payload: { filterLabel: 'Documents and images' } },
@@ -198,7 +200,11 @@ describe('focused native adapters', () => {
                     content: 'report',
                 },
             },
-            { command: 'open_external_url', payload: { url: 'https://example.com' } },
+            {
+                command: 'open_new_issue',
+                payload: { title: 'Export failed', body: 'Details' },
+            },
+            { command: 'open_latest_release', payload: undefined },
         ]);
     });
 

@@ -7,7 +7,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::shared::error::AppError;
 
-use super::application::{self, AppMetadataPayload};
+use super::application::{self, AppMetadataPayload, NewIssueForm};
 use super::infrastructure::TextFileOutput;
 
 #[tauri::command]
@@ -37,7 +37,7 @@ pub(crate) async fn save_text_file(
 }
 
 #[tauri::command]
-/// Returns build/runtime metadata for diagnostics and the "About" UI.
+/// Returns build/runtime metadata for diagnostics and the Settings menu.
 pub(crate) fn get_app_metadata(app: tauri::AppHandle) -> AppMetadataPayload {
     let package = app.package_info();
     application::app_metadata(
@@ -50,11 +50,26 @@ pub(crate) fn get_app_metadata(app: tauri::AppHandle) -> AppMetadataPayload {
 }
 
 #[tauri::command]
-/// Opens an external URL using the OS handler (default browser).
-pub(crate) fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), AppError> {
-    let url = application::validated_support_issue_url(&url)?;
+/// Opens the new-issue form on GitHub and says whether the report is already written in it.
+pub(crate) fn open_new_issue(
+    app: tauri::AppHandle,
+    title: String,
+    body: String,
+) -> Result<NewIssueForm, AppError> {
+    let (page, form) = application::new_issue_page(&title, &body);
+    open_in_browser(&app, &page)?;
+    Ok(form)
+}
+
+#[tauri::command]
+/// Opens the latest release on GitHub.
+pub(crate) fn open_latest_release(app: tauri::AppHandle) -> Result<(), AppError> {
+    open_in_browser(&app, application::LATEST_RELEASE_URL)
+}
+
+fn open_in_browser(app: &tauri::AppHandle, page: &str) -> Result<(), AppError> {
     app.opener()
-        .open_url(url.as_str(), None::<String>)
+        .open_url(page, None::<String>)
         .map_err(anyhow::Error::from)?;
     Ok(())
 }

@@ -17,11 +17,9 @@ use crate::shared::pdf::metadata::{
 
 const TEST_PDF_PASSWORD: &str = "fyler-test";
 
-fn public_fixture(name: &str) -> PathBuf {
+fn sample_file(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("public")
-        .join("fixtures")
+        .join("../src/dev/assets")
         .join(name)
 }
 
@@ -35,7 +33,7 @@ fn ensure_document_id(doc: &mut PdfDoc) {
 }
 
 fn encrypted_pdf_path_with_password(label: &str, user_password: &str) -> anyhow::Result<PathBuf> {
-    let mut doc = PdfDoc::load(public_fixture("sample-document.pdf")).context("load fixture")?;
+    let mut doc = PdfDoc::load(sample_file("sample-document.pdf")).context("load fixture")?;
     ensure_document_id(&mut doc);
     let state = EncryptionState::try_from(EncryptionVersion::V2 {
         document: &doc,

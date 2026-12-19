@@ -36,8 +36,8 @@ describe('LLM workflow fixtures', () => {
             alreadyOptimized: 1,
             skipped: 0,
             failed: 0,
-            originalBytes: 6_231_257,
-            outputBytes: 3_636_781,
+            originalBytes: 1_947_851,
+            outputBytes: 1_152_405,
         });
         assert.equal(currentSummary(issues).skipped, 1);
         assert.equal(currentSummary(issues).failed, 1);

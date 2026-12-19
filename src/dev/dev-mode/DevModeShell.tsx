@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
-import type { DevFixtureContract } from './fixture-contract';
+import type { DevFixtureContract } from '../fixture-contract';
 
 // The dev surface mirrors the real Tauri window: the browser viewport IS the
 // window, so a browser or Playwright resize maps 1:1 to the rendered size and

@@ -1,10 +1,12 @@
 import type { SourceFile } from '@/capabilities/document-sources';
 import type { FileEdits, FinalPage } from '@/modules/merge/model';
 import { toFinalPageId } from '@/modules/merge/model';
+import landscapeUrl from './assets/landscape.jpg';
+import sampleDocumentUrl from './assets/sample-document.pdf';
 
 export const SAMPLE_PDF_FILE: SourceFile = {
     id: 'sample-pdf-file',
-    originalPath: '/fixtures/sample-document.pdf',
+    originalPath: sampleDocumentUrl,
     name: 'sample-document.pdf',
     byteSize: 469_513,
     pageCount: 5,
@@ -13,7 +15,7 @@ export const SAMPLE_PDF_FILE: SourceFile = {
 
 export const SAMPLE_IMAGE_FILE: SourceFile = {
     id: 'sample-image-file',
-    originalPath: '/fixtures/landscape.jpg',
+    originalPath: landscapeUrl,
     name: 'landscape.jpg',
     byteSize: 101_507,
     pageCount: 1,

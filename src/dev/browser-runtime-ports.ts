@@ -17,6 +17,7 @@ import type { MergeExportPort } from '@/modules/merge/application/merge.port';
 import type { PageCompositionPort } from '@/modules/page-composition/application';
 import type { SupportPort } from '@/modules/support/support.port';
 import type { AppMetadata } from '@/shared/diagnostics';
+import { browserImageExportLayout } from './browser-image-export-layout';
 import { getBrowserPdfPageCount } from './browser-pdf-page-count.ts';
 
 const BROWSER_APP_METADATA: AppMetadata = {
@@ -136,53 +137,53 @@ async function pickBatchSourcesInBrowser(): Promise<PickedBatchSource[]> {
     });
 }
 
+function simulatedFileResult(
+    { sourceId, sourcePath }: BatchCompressionRequest['files'][number],
+    index: number,
+    destinationPath: string,
+): BatchFileResult {
+    const name = sourcePath.split('/').pop() ?? sourcePath;
+    const isPdf = name.split('.').pop()?.toLowerCase() === 'pdf';
+    const originalBytes = [8_742_912, 5_281_440, 2_184_320, 1_048_576][index] ?? 1_000_000;
+    if (name.includes('animation')) {
+        return {
+            sourceId,
+            sourcePath,
+            status: 'skipped',
+            skipReason: 'animatedWebP',
+            originalBytes,
+        };
+    }
+    const alreadyOptimized = index === 2;
+    return {
+        sourceId,
+        sourcePath,
+        outputPath: `${destinationPath}/${name.replace(/\.png$/i, '.jpg')}`,
+        status: alreadyOptimized ? 'alreadyOptimized' : 'compressed',
+        originalBytes,
+        outputBytes: alreadyOptimized
+            ? originalBytes
+            : Math.round(originalBytes * (isPdf ? 0.68 : 0.54)),
+        pageCount: isPdf ? 24 : undefined,
+        originalDimensions: isPdf ? undefined : { width: 4032, height: 3024 },
+        outputDimensions: isPdf ? undefined : { width: 2560, height: 1920 },
+    };
+}
+
 async function simulateBatchCompression(
     request: BatchCompressionRequest,
     onFileCompleted: (file: BatchFileResult) => void,
 ): Promise<BatchCompressionResult> {
-    const files = request.files.map((file, index) => {
-        const name = file.sourcePath.split('/').pop() ?? file.sourcePath;
-        const extension = name.split('.').pop()?.toLowerCase();
-        const originalBytes = [8_742_912, 5_281_440, 2_184_320, 1_048_576][index] ?? 1_000_000;
-        if (name.includes('animation')) {
-            return {
-                sourceId: file.sourceId,
-                sourcePath: file.sourcePath,
-                status: 'skipped' as const,
-                skipReason: 'animatedWebP' as const,
-                originalBytes,
-            };
-        }
-        const outputBytes = Math.round(originalBytes * (extension === 'pdf' ? 0.68 : 0.54));
-        return {
-            sourceId: file.sourceId,
-            sourcePath: file.sourcePath,
-            outputPath: `${request.destinationPath}/${name.replace(/\.png$/i, '.jpg')}`,
-            status: index === 2 ? ('alreadyOptimized' as const) : ('compressed' as const),
-            originalBytes,
-            outputBytes: index === 2 ? originalBytes : outputBytes,
-            pageCount: extension === 'pdf' ? 24 : undefined,
-            originalDimensions: extension === 'pdf' ? undefined : { width: 4032, height: 3024 },
-            outputDimensions: extension === 'pdf' ? undefined : { width: 2560, height: 1920 },
-        };
-    });
+    const files = request.files.map((file, index) =>
+        simulatedFileResult(file, index, request.destinationPath),
+    );
     await Promise.all(
         files.map(async (file, index) => {
             await new Promise((resolve) => setTimeout(resolve, 250 + index * 180));
             onFileCompleted(file);
         }),
     );
-    return {
-        files,
-        summary: {
-            compressed: files.filter((file) => file.status === 'compressed').length,
-            alreadyOptimized: files.filter((file) => file.status === 'alreadyOptimized').length,
-            skipped: files.filter((file) => file.status === 'skipped').length,
-            failed: 0,
-            originalBytes: files.reduce((total, file) => total + (file.originalBytes ?? 0), 0),
-            outputBytes: files.reduce((total, file) => total + (file.outputBytes ?? 0), 0),
-        },
-    };
+    return { files };
 }
 
 export const browserDocumentSources: DocumentSourcesPort = {
@@ -194,9 +195,26 @@ export const browserDocumentSources: DocumentSourcesPort = {
     listenForFileDrag: () => () => undefined,
 };
 
+/** The address of every image shown so far: the layout request names only its id. */
+const imageUrls = new Map<string, string>();
+
+async function browserImageSize(url: string) {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return { width: image.naturalWidth, height: image.naturalHeight };
+}
+
 export const browserDocumentPreview: DocumentPreviewPort = {
-    getImageExportPreviewLayout: async () => unsupportedInBrowser('getImageExportPreviewLayout'),
-    getImagePreview: async (): Promise<ImagePreviewBytes | null> => null,
+    getImageExportPreviewLayout: async (fileId, imageFit, quarterTurns) => {
+        const url = imageUrls.get(fileId);
+        if (!url) throw new Error(`Unknown image: ${fileId}`);
+        return browserImageExportLayout(await browserImageSize(url), imageFit, quarterTurns);
+    },
+    getImagePreview: async ({ fileId, originalPath }): Promise<ImagePreviewBytes | null> => {
+        imageUrls.set(fileId, originalPath);
+        return null;
+    },
     getSourceUrl: (path) => path,
 };
 
@@ -208,9 +226,7 @@ const browserMergeExport: MergeExportPort = {
 const browserSupport: SupportPort = {
     getAppMetadata: async () => BROWSER_APP_METADATA,
     saveTextFile: () => unsupportedInBrowser('saveTextFile'),
-    openExternalUrl: async (url) => {
-        window.open(url, '_blank', 'noopener,noreferrer');
-    },
+    openNewIssue: () => unsupportedInBrowser('openNewIssue'),
 };
 
 const browserApplicationWindow: ApplicationWindowPort = {

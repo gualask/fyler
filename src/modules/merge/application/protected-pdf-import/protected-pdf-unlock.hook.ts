@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import type { PasswordProtectedFile, SourceFile } from '@/capabilities/document-sources';
 import { useDocumentSourcesPort } from '@/capabilities/document-sources/source.port';
 import { usePdfCache } from '@/infrastructure/pdfjs';
-import type { RecordDiagnostic } from './protected-pdf-import.logic';
+import type { RecordDiagnostic } from '@/shared/diagnostics';
 
 export function useProtectedPdfUnlock(record: RecordDiagnostic) {
     const { setPdfPassword } = usePdfCache();

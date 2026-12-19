@@ -3,7 +3,7 @@ import {
     passwordDialogError,
     unlockFailureSeverity,
 } from '@/capabilities/document-sources/protected-pdf-password-dialog';
-import type { DiagnosticEntry } from '@/shared/diagnostics';
+import type { RecordDiagnostic } from '@/shared/diagnostics';
 
 export type PendingPasswordImport = {
     baseFiles: SourceFile[];
@@ -17,8 +17,6 @@ export type ActivePasswordImport = {
     pending: PendingPasswordImport;
     current: PasswordProtectedFile;
 };
-
-export type RecordDiagnostic = (entry: Omit<DiagnosticEntry, 'id' | 'timestamp'>) => void;
 
 export type UnlockProtectedPdf = (
     file: PasswordProtectedFile,

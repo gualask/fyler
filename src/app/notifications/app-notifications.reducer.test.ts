@@ -28,6 +28,7 @@ test('stores merge progress in loading state', () => {
             phase: 'merging-pages',
             percentage: 42,
         },
+        completedOperation: null,
     });
 });
 
@@ -55,6 +56,7 @@ test('stores and finishes page-composition progress independently', () => {
         appNotificationsReducer(composing, {
             type: 'finish-operation',
             operation: 'page-composition',
+            completed: false,
         }).loading,
         null,
     );
@@ -101,6 +103,7 @@ test('finishes only the file import loader', () => {
             phase: 'saving' as const,
             percentage: 90,
         },
+        completedOperation: null,
     };
 
     assert.equal(appNotificationsReducer(mergeState, { type: 'finish-opening-files' }), mergeState);
@@ -143,7 +146,11 @@ test('finishes only the merge loader', () => {
     });
 
     assert.equal(
-        appNotificationsReducer(opening, { type: 'finish-operation', operation: 'merge' }),
+        appNotificationsReducer(opening, {
+            type: 'finish-operation',
+            operation: 'merge',
+            completed: true,
+        }),
         opening,
     );
 });
@@ -157,6 +164,7 @@ test('shows an error status message', () => {
     assert.deepEqual(state, {
         status: { kind: 'error', message: 'Boom' },
         loading: null,
+        completedOperation: null,
     });
 });
 
@@ -165,6 +173,7 @@ test('clears status without touching loading', () => {
         {
             status: { kind: 'toast', tone: 'success', message: 'Done' },
             loading: { kind: 'opening-files' },
+            completedOperation: null,
         },
         { type: 'clear-status' },
     );
@@ -172,6 +181,7 @@ test('clears status without touching loading', () => {
     assert.deepEqual(state, {
         status: null,
         loading: { kind: 'opening-files' },
+        completedOperation: null,
     });
 });
 
@@ -185,12 +195,67 @@ test('finishes merge loading without touching status', () => {
                 phase: 'merging-pages',
                 percentage: 88,
             },
+            completedOperation: null,
         },
-        { type: 'finish-operation', operation: 'merge' },
+        { type: 'finish-operation', operation: 'merge', completed: false },
     );
 
     assert.deepEqual(state, {
         status: { kind: 'export-completed' },
         loading: null,
+        completedOperation: null,
     });
+});
+
+function mergeInProgress(percentage: number) {
+    const preparing = appNotificationsReducer(initialAppNotificationsState, {
+        type: 'show-operation-preparing',
+        operation: 'merge',
+    });
+    return appNotificationsReducer(preparing, {
+        type: 'show-operation-progress',
+        payload: { version: 1, operation: 'merge', phase: 'optimizing-images', percentage },
+    });
+}
+
+test('a completed merge closes on a full bar even when its last progress was lower', () => {
+    const state = appNotificationsReducer(mergeInProgress(80), {
+        type: 'finish-operation',
+        operation: 'merge',
+        completed: true,
+    });
+
+    assert.equal(state.loading, null);
+    assert.deepEqual(state.completedOperation, {
+        kind: 'operation-progress',
+        operation: 'merge',
+        phase: 'saving',
+        percentage: 100,
+    });
+});
+
+test('a failed merge does not close on a full bar', () => {
+    const state = appNotificationsReducer(mergeInProgress(80), {
+        type: 'finish-operation',
+        operation: 'merge',
+        completed: false,
+    });
+
+    assert.equal(state.loading, null);
+    assert.equal(state.completedOperation, null);
+});
+
+test('the next task forgets the operation that completed before it', () => {
+    const completed = appNotificationsReducer(mergeInProgress(80), {
+        type: 'finish-operation',
+        operation: 'merge',
+        completed: true,
+    });
+
+    for (const action of [
+        { type: 'show-opening-files' } as const,
+        { type: 'show-operation-preparing', operation: 'page-composition' } as const,
+    ]) {
+        assert.equal(appNotificationsReducer(completed, action).completedOperation, null);
+    }
 });

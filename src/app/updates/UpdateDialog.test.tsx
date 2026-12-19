@@ -20,6 +20,7 @@ test('uses accessible error contrast and transform-based progress', () => {
             installing: true,
             progress: 25,
             error: 'Network unavailable',
+            workflowOpen: false,
             onInstall: () => undefined,
             onDismiss: () => undefined,
         }),
@@ -42,6 +43,7 @@ test('clamps out-of-range progress for visual and accessible values', () => {
             installing: true,
             progress: 125,
             error: null,
+            workflowOpen: false,
             onInstall: () => undefined,
             onDismiss: () => undefined,
         }),
@@ -49,4 +51,22 @@ test('clamps out-of-range progress for visual and accessible values', () => {
 
     assert.match(markup, /aria-valuenow="100"/);
     assert.match(markup, /transform:scaleX\(1\)/);
+});
+
+test('warns about losing unexported work only while a workflow is open', () => {
+    const render = (workflowOpen: boolean) =>
+        renderToStaticMarkup(
+            createElement(UpdateDialogView, {
+                updateVersion: '1.2.3',
+                installing: false,
+                progress: null,
+                error: null,
+                workflowOpen,
+                onInstall: () => undefined,
+                onDismiss: () => undefined,
+            }),
+        );
+
+    assert.match(render(true), /update\.restartWarning/);
+    assert.doesNotMatch(render(false), /update\.restartWarning/);
 });

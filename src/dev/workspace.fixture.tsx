@@ -13,32 +13,38 @@ import { useWorkspaceFixtureOptimization } from './workspace-fixture/workspace-f
 import { getTutorialStep } from './workspace-fixture/workspace-fixture-route';
 import { useWorkspaceFixtureWorkspaceApi } from './workspace-fixture/workspace-fixture-workspace-api.hook';
 
+/** The menu of the standalone build, which offers a download instead of an update check. */
+function StandaloneSettingsMenu({ onReportBug }: { onReportBug: () => void }) {
+    const { isDark, toggleTheme, accent, setAccent } = useTheme();
+    return (
+        <AppSettingsMenu
+            isDark={isDark}
+            accent={accent}
+            onToggleTheme={toggleTheme}
+            onSetAccent={setAccent}
+            onReportBug={onReportBug}
+            appVersion="0.1.0"
+            updates={{ kind: 'download', onDownload: () => undefined }}
+        />
+    );
+}
+
 export function WorkspaceFixturePage({
     createInitialFiles,
     initialSelectedId = null,
-    initialFinalPages,
-    initialEditsByFile,
+    initialFinalPages = [],
+    initialEditsByFile = {},
 }: {
     createInitialFiles: () => SourceFile[];
     initialSelectedId?: string | null;
     initialFinalPages?: FinalPage[] | (() => FinalPage[]);
     initialEditsByFile?: Record<string, FileEdits> | (() => Record<string, FileEdits>);
 }) {
-    const { isDark, toggleTheme, accent, setAccent } = useTheme();
     const tutorialStep = getTutorialStep(window.location.search);
     const [files, setFiles] = useState(createInitialFiles);
     const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
-    const [finalPages, setFinalPages] = useState<FinalPage[]>(
-        () =>
-            (typeof initialFinalPages === 'function' ? initialFinalPages() : initialFinalPages) ??
-            [],
-    );
-    const [editsByFile, setEditsByFile] = useState<Record<string, FileEdits>>(
-        () =>
-            (typeof initialEditsByFile === 'function'
-                ? initialEditsByFile()
-                : initialEditsByFile) ?? {},
-    );
+    const [finalPages, setFinalPages] = useState(initialFinalPages);
+    const [editsByFile, setEditsByFile] = useState(initialEditsByFile);
     const [showFinalPreview, setShowFinalPreview] = useState(false);
     const selectedFile = useMemo(
         () => files.find((file) => file.id === selectedId) ?? null,
@@ -63,13 +69,7 @@ export function WorkspaceFixturePage({
                 <WorkspaceStoreProvider store={workspace.store}>
                     <MainAppView
                         renderSettingsMenu={(onReportBug) => (
-                            <AppSettingsMenu
-                                isDark={isDark}
-                                accent={accent}
-                                onToggleTheme={toggleTheme}
-                                onSetAccent={setAccent}
-                                onReportBug={onReportBug}
-                            />
+                            <StandaloneSettingsMenu onReportBug={onReportBug} />
                         )}
                         openReportBug={() => undefined}
                         tutorialStart={() => undefined}

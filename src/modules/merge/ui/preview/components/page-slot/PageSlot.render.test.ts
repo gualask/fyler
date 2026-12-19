@@ -13,7 +13,7 @@ test('falls back to the A4 image preview when export-matched rendering is unavai
             null,
             renderSlotContent({
                 isImage: true,
-                imageSrc: '/fixtures/sample-image.jpg',
+                imageSrc: 'blob:sample-image.jpg',
                 imageRotation: 90,
                 matchExportedImages: true,
                 exportMatchedImageSrc: null,

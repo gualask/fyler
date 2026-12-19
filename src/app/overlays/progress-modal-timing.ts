@@ -1,5 +1,7 @@
 export const PROGRESS_MODAL_SHOW_DELAY_MS = 180;
 export const PROGRESS_MODAL_MIN_VISIBLE_MS = 300;
+/** Longer than the bar's 300 ms fill, so a completed task is seen reaching 100%. */
+export const PROGRESS_MODAL_COMPLETED_HOLD_MS = 400;
 
 interface ProgressModalTimingCallbacks {
     onProcessingStarted: (startedAt: number) => void;
@@ -61,14 +63,14 @@ export function createProgressModalTimingController(
         timeoutId = scheduler.setTimeout(show, PROGRESS_MODAL_SHOW_DELAY_MS);
     };
 
-    const deactivate = () => {
+    const deactivate = (holdMs: number) => {
         if (visibleSince === null) {
             callbacks.onHide();
             return;
         }
 
         const remainingVisibleMs = Math.max(
-            0,
+            holdMs,
             PROGRESS_MODAL_MIN_VISIBLE_MS - (scheduler.now() - visibleSince),
         );
         timeoutId = scheduler.setTimeout(hide, remainingVisibleMs);
@@ -83,7 +85,14 @@ export function createProgressModalTimingController(
                 activate();
                 return;
             }
-            deactivate();
+            deactivate(0);
+        },
+
+        /** Ends processing on a full bar: a modal on screen stays until the bar is seen full. */
+        complete() {
+            active = false;
+            clearScheduledTransition();
+            deactivate(PROGRESS_MODAL_COMPLETED_HOLD_MS);
         },
 
         dispose() {

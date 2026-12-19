@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 
 import type { SourceFile } from '@/capabilities/document-sources';
 import type { DocumentSourcesPort } from '@/capabilities/document-sources/source.port';
+import type { RecordDiagnostic } from '@/shared/diagnostics';
 import type { CompositionRegionKey } from '../model';
 import {
     attemptUnlock,
@@ -10,7 +11,6 @@ import {
     passwordDialogState,
     unlockAttemptEvent,
 } from './composition-password-prompt';
-import type { RecordDiagnostic } from './page-composition-diagnostics';
 
 /** Asks the password of the protected PDF chosen for a region, through the shared dialog. */
 export function useCompositionPasswordPrompt({

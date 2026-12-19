@@ -5,5 +5,7 @@ export { toDiagnosticMessage } from './diagnostics.sanitize';
 export type {
     AppMetadata,
     DiagnosticEntry,
+    DiagnosticEvent,
     DiagnosticsSnapshot,
+    RecordDiagnostic,
 } from './diagnostics.types';

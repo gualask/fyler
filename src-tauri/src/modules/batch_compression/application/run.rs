@@ -16,7 +16,7 @@ use processing::{CompletedItem, process_one};
 use super::progress::NoopBatchProgress;
 use super::{
     BatchCompressionRequest, BatchCompressionResult, BatchCompressionSession, BatchFileSystem,
-    BatchProgressSink, BatchSummary,
+    BatchProgressSink,
 };
 use crate::shared::raster_compression::CompressionPreset;
 
@@ -53,7 +53,7 @@ pub(crate) fn compress_batch_with_progress<F: BatchFileSystem>(
     validate_request(filesystem, &request)?;
     let _active_run = session.begin_run()?;
     let plans = plan_run(session, filesystem, &request);
-    let results = batch_pool().install(|| {
+    let files = batch_pool().install(|| {
         plans
             .into_par_iter()
             .map(|plan| {
@@ -84,10 +84,7 @@ pub(crate) fn compress_batch_with_progress<F: BatchFileSystem>(
             })
             .collect::<Vec<_>>()
     });
-    Ok(BatchCompressionResult {
-        summary: BatchSummary::from_results(&results),
-        files: results,
-    })
+    Ok(BatchCompressionResult { files })
 }
 
 fn validate_request<F: BatchFileSystem>(

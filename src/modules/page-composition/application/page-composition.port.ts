@@ -23,6 +23,9 @@ export interface PageCompositionNotifications {
     beginOpeningFiles(): boolean;
     finishOpeningFiles(): void;
     beginPageComposition(): boolean;
+    /** Ends the export as completed: its progress closes on a full bar. */
+    completePageComposition(): void;
+    /** Ends the export unless `completePageComposition` already did. */
     finishPageComposition(): void;
     showExportCompleted(): void;
     showError(error: unknown): void;

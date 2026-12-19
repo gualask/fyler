@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 
 import { DiagnosticsContext, type DiagnosticsContextValue } from './diagnostics.context';
 import { sanitizeMetadata, sanitizeText } from './diagnostics.sanitize';
-import type { DiagnosticEntry } from './diagnostics.types';
+import type { DiagnosticEntry, DiagnosticEvent } from './diagnostics.types';
 
 const MAX_ENTRIES = 50;
 const DEV_DUPLICATE_WINDOW_MS = 60;
@@ -12,13 +12,13 @@ export function DiagnosticsProvider({ children }: { children: ReactNode }) {
     const [entries, setEntries] = useState<DiagnosticEntry[]>([]);
     const lastRecordedRef = useRef<{ signature: string; atMs: number } | null>(null);
 
-    const record = useCallback((entry: Omit<DiagnosticEntry, 'id' | 'timestamp'>) => {
+    const record = useCallback((event: DiagnosticEvent) => {
         const nextEntry: DiagnosticEntry = {
-            ...entry,
+            ...event,
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
             timestamp: new Date().toISOString(),
-            message: sanitizeText(entry.message),
-            metadata: sanitizeMetadata(entry.metadata),
+            message: sanitizeText(event.message),
+            metadata: sanitizeMetadata(event.metadata),
         };
 
         // DEV-only: mitigate React.StrictMode double-mount behavior.

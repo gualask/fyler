@@ -61,6 +61,7 @@ export function useExportAction({
                 },
             });
             const result = await mergePort.mergePDFs(req);
+            notifications.completeMerge();
             if (result.optimizationFailedCount > 0) {
                 record({
                     category: 'export',

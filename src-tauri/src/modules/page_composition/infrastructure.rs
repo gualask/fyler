@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn generated_raster_reuses_confirmed_jpeg_as_its_preview() {
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../public/fixtures/sample-image.jpg");
+            .join("../src/dev/assets/sample-image.jpg");
         let jpeg_bytes = std::fs::read(fixture).expect("JPEG fixture");
         let registry = SourceRegistry::default();
 

@@ -1,9 +1,11 @@
 import type { SourceFile } from '@/capabilities/document-sources';
 import type { CompositionLayout, PageComposition } from '@/modules/page-composition/model';
+import heroUrl from './assets/hero.png';
+import sampleImageUrl from './assets/sample-image.jpg';
 
 export const FRONT_FILE: SourceFile = {
     id: 'fixture-composition-front',
-    originalPath: '/fixtures/sample-image.jpg',
+    originalPath: sampleImageUrl,
     name: 'document-front.jpg',
     byteSize: 53_932,
     pageCount: 1,
@@ -12,7 +14,7 @@ export const FRONT_FILE: SourceFile = {
 
 export const BACK_FILE: SourceFile = {
     id: 'fixture-composition-back',
-    originalPath: '/fixtures/hero.png',
+    originalPath: heroUrl,
     name: 'document-back.png',
     byteSize: 1_322_899,
     pageCount: 1,

@@ -40,6 +40,7 @@ async function importOnce(
                     calls.finished += 1;
                 },
                 beginPageComposition: () => true,
+                completePageComposition: () => undefined,
                 finishPageComposition: () => undefined,
                 showExportCompleted: () => undefined,
                 showError: (error) => {

@@ -25,7 +25,9 @@ fn duplicate_basenames_are_allocated_sequentially_before_work() {
         result.files[1].output_path.as_deref(),
         Some("destination/photo-2.jpg")
     );
-    assert_eq!(result.summary.compressed, 2);
+    for file in &result.files {
+        assert_eq!(file.status, BatchFileStatus::Compressed);
+    }
 }
 
 #[test]

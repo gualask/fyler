@@ -28,8 +28,9 @@ Fyler does not use an analytics or telemetry service.
 ## Network access
 
 Release builds with the updater enabled check the project's GitHub Releases endpoint when the app
-starts. If an update is available, Fyler downloads it only after the user chooses to install it.
-The Windows standalone build disables the updater.
+starts and when the user asks for a check in Settings. If an update is available, Fyler downloads it
+only after the user chooses to install it. The Windows standalone build disables the updater: its
+Settings menu opens the latest release on GitHub in the default browser when the user asks for it.
 
 The in-app support flow opens GitHub in the default browser only after the user chooses to report a
 problem. GitHub's own privacy terms apply once its website is opened.

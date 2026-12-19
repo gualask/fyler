@@ -9,11 +9,12 @@ import {
 } from 'react';
 
 import { usePrefetchImagePreview } from '@/capabilities/document-preview';
-import { toDiagnosticMessage, useDiagnostics } from '@/shared/diagnostics';
+import { type RecordDiagnostic, toDiagnosticMessage, useDiagnostics } from '@/shared/diagnostics';
 import type { TranslationKey } from '@/shared/i18n';
 import {
     BATCH_IMAGE_PREVIEW_LONG_SIDE,
     type BatchCompressionSettings,
+    type BatchFileResult,
     type BatchSource,
     type BatchWorkspaceAction,
     batchWorkspaceReducer,
@@ -22,6 +23,7 @@ import {
     INITIAL_BATCH_WORKSPACE,
     type PickedBatchSource,
     runnableSources,
+    summarizeResults,
 } from '../model';
 import {
     type BatchCompressionPort,
@@ -38,7 +40,6 @@ type BatchNotifications = {
     showError(error: unknown): void;
     showToast(tone: 'success' | 'warning', message: string): void;
 };
-type RecordDiagnostic = ReturnType<typeof useDiagnostics>['record'];
 type PrefetchImagePreview = ReturnType<typeof usePrefetchImagePreview>;
 const BATCH_IMAGE_PREVIEW_CONCURRENCY = 4;
 
@@ -162,6 +163,28 @@ function useSourceAcquisition({
     return { addSources, isDragActive };
 }
 
+function reportCompletedRun(
+    files: BatchFileResult[],
+    {
+        notifications,
+        record,
+        t,
+    }: { notifications: BatchNotifications; record: RecordDiagnostic; t: Translate },
+) {
+    const summary = summarizeResults(files);
+    const hasIssues = summary.failed > 0 || summary.skipped > 0;
+    notifications.showToast(
+        hasIssues ? 'warning' : 'success',
+        t(hasIssues ? 'batch.toast.completedWithIssues' : 'batch.toast.completed'),
+    );
+    record({
+        category: 'export',
+        severity: hasIssues ? 'warn' : 'info',
+        message: 'Batch compression completed',
+        metadata: summary,
+    });
+}
+
 function useBatchRun({
     port,
     pending,
@@ -205,17 +228,7 @@ function useBatchRun({
                     (file) => dispatch({ type: 'runFileCompleted', file, settings }),
                 );
                 dispatch({ type: 'runCompleted', result, settings });
-                const hasIssues = result.summary.failed > 0 || result.summary.skipped > 0;
-                notifications.showToast(
-                    hasIssues ? 'warning' : 'success',
-                    t(hasIssues ? 'batch.toast.completedWithIssues' : 'batch.toast.completed'),
-                );
-                record({
-                    category: 'export',
-                    severity: hasIssues ? 'warn' : 'info',
-                    message: 'Batch compression completed',
-                    metadata: { ...result.summary },
-                });
+                reportCompletedRun(result.files, { notifications, record, t });
             } catch (error) {
                 dispatch({ type: 'runFailed', sourceIds, settings });
                 record({

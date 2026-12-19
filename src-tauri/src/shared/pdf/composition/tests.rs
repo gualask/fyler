@@ -11,11 +11,9 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-fn public_fixture(name: &str) -> PathBuf {
+fn sample_file(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("public")
-        .join("fixtures")
+        .join("../src/dev/assets")
         .join(name)
 }
 
@@ -64,7 +62,7 @@ fn remove_temp_output(path: &Path) {
 
 #[test]
 fn composer_export_preserves_valid_page_tree_for_sample_fixture() -> anyhow::Result<()> {
-    let fixture = public_fixture("sample-document.pdf");
+    let fixture = sample_file("sample-document.pdf");
     let input_size = fs::metadata(&fixture)?.len();
     let source_doc = PdfDoc::load(&fixture).context("load fixture")?;
     let total_pages = source_doc.get_pages().len();
@@ -104,7 +102,7 @@ fn composer_export_preserves_valid_page_tree_for_sample_fixture() -> anyhow::Res
 
 #[test]
 fn composer_reports_out_of_range_pages_with_the_frontend_contract() -> anyhow::Result<()> {
-    let source_doc = PdfDoc::load(public_fixture("sample-document.pdf"))?;
+    let source_doc = PdfDoc::load(sample_file("sample-document.pdf"))?;
     let total = source_doc.get_pages().len();
 
     for page_num in [0, total as u32 + 1] {
@@ -132,7 +130,7 @@ fn composer_reports_out_of_range_pages_with_the_frontend_contract() -> anyhow::R
 
 #[test]
 fn composer_single_page_export_is_smaller_than_full_fixture() -> anyhow::Result<()> {
-    let fixture = public_fixture("sample-document.pdf");
+    let fixture = sample_file("sample-document.pdf");
     let input_size = fs::metadata(&fixture)?.len();
     let source_doc = PdfDoc::load(&fixture).context("load fixture")?;
     anyhow::ensure!(
@@ -165,7 +163,7 @@ fn composer_single_page_export_is_smaller_than_full_fixture() -> anyhow::Result<
 #[test]
 fn composer_merge_image_and_single_pdf_page_stays_smaller_than_full_fixture() -> anyhow::Result<()>
 {
-    let fixture = public_fixture("sample-document.pdf");
+    let fixture = sample_file("sample-document.pdf");
 
     let input_size = fs::metadata(&fixture)?.len();
     let image_path = std::env::temp_dir().join("fyler-merge-regression-image.png");

@@ -5,6 +5,7 @@ import type { DiagnosticsSnapshot } from '@/shared/diagnostics';
 import { useTranslation } from '@/shared/i18n';
 import { useModalFocus } from '@/shared/ui';
 
+import type { NewIssueForm } from '../../support.port';
 import { SupportIssueFormCard } from '../sections/report/IssueFormCard';
 import { SupportDialogFooter } from './SupportDialogFooter';
 import { useSupportDialogActions } from './support-dialog-actions.hook';
@@ -19,10 +20,7 @@ interface Props {
         defaultFilename: string;
         filterLabel: string;
     }) => Promise<string>;
-    onOpenGitHubIssue: (params: {
-        title: string;
-        body: string;
-    }) => Promise<'prefilled' | 'blank_fallback'>;
+    onOpenGitHubIssue: (params: { title: string; body: string }) => Promise<NewIssueForm>;
     onShowToast: (tone: 'success' | 'warning', message: string) => void;
     onShowError: (error: unknown) => void;
 }

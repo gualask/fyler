@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { DiagnosticsSnapshot } from '@/shared/diagnostics';
 import { type TranslationKey, useTranslation } from '@/shared/i18n';
 
+import type { NewIssueForm } from '../../support.port';
 import { openSupportIssue } from '../support-issue-flow';
 import { buildGitHubIssueBody } from '../support-issue-report';
 
@@ -13,7 +14,7 @@ type SupportActionRunnerResult = {
 
 type GitHubIssueOpenResult = {
     diagnosticsCopied: boolean;
-    openResult: 'prefilled' | 'blank_fallback';
+    openResult: NewIssueForm;
 };
 
 export function getGitHubIssueFeedback(result: GitHubIssueOpenResult): {
@@ -82,10 +83,7 @@ interface UseSupportDialogActionsParams {
         defaultFilename: string;
         filterLabel: string;
     }) => Promise<string>;
-    onOpenGitHubIssue: (params: {
-        title: string;
-        body: string;
-    }) => Promise<'prefilled' | 'blank_fallback'>;
+    onOpenGitHubIssue: (params: { title: string; body: string }) => Promise<NewIssueForm>;
     onShowToast: (tone: 'success' | 'warning', message: string) => void;
     onShowError: (error: unknown) => void;
 }

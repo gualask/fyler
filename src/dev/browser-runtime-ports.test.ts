@@ -58,9 +58,7 @@ function installBrowserGlobals(files: File[]) {
 
 describe('browser document adapters', () => {
     test('filters supported files and classifies unsupported ones', async () => {
-        const samplePdf = readFileSync(
-            new URL('../../public/fixtures/sample-document.pdf', import.meta.url),
-        );
+        const samplePdf = readFileSync(new URL('./assets/sample-document.pdf', import.meta.url));
         const restoreGlobals = installBrowserGlobals([
             new File(['image'], 'sample-image.jpg', { type: 'image/jpeg' }),
             new File([samplePdf], 'sample-document.pdf', { type: 'application/pdf' }),

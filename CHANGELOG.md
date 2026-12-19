@@ -2,14 +2,22 @@
 
 ## Unreleased
 
+## 2.1.0 - 2026-12-19
+
 ### Added
 
 - Pages of the final document can be reordered from the keyboard: focus a page, press Space to
   pick it up, move it with the arrow keys or Home and End, then press Space to drop it or Esc to
   put it back.
+- The Settings menu shows the version of Fyler you are running and checks for updates on request. It
+  also says when a check fails, and offers again an update you had put off. The Windows standalone
+  build, which does not update itself, opens the page of the latest release instead.
 
 ### Improved
 
+- Fyler downloads are smaller: sample files used only in development are no longer included.
+- The update dialog warns that installing restarts Fyler when a task is open, because work that was
+  not exported is lost.
 - Simplified compression in Create a PDF to a preset plus a JPEG quality: the `Custom` preset and
   its manual DPI menu are gone, and choosing a quality no longer replaces the preset.
 - Kept JPEG images that need no resizing or rotation unchanged in front/back PDF output at the
@@ -24,6 +32,12 @@
 
 ### Fixed
 
+- Fixed the signature of the macOS app, which was not valid: macOS could report a downloaded app as
+  damaged.
+- Fixed an internal error that Create a PDF could raise while showing the thumbnails of more than
+  fifty images.
+- Fixed the progress window of an export closing before its bar reached 100%; the bar now fills
+  before the window closes.
 - Fixed batch compression granting access to any file path passed to its drop handler; it now
   accepts only files that were actually dropped or picked.
 - Fixed JPEG and WebP previews ignoring the EXIF orientation of a photo.
@@ -40,6 +54,8 @@
   file is now replaced in one step.
 - Fixed batch compression creating files that only their owner could read on macOS and Linux; they
   now get the same permissions as every other file Fyler saves.
+- Fixed batch compression showing a 100% saving for a file it skipped or could not compress, and
+  counting that file's size in the total; the total now compares only the files it wrote.
 
 ## 2.0.0 - 2026-08-28
 

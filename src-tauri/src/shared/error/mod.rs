@@ -22,7 +22,6 @@ pub enum UserFacingErrorCode {
     NoDocumentsToMerge,
     PageMissingMediabox,
     InvalidExportItemKind,
-    ExternalUrlNotAllowed,
     OutputPathNotAuthorized,
 }
 
@@ -36,7 +35,6 @@ impl UserFacingErrorCode {
             Self::NoDocumentsToMerge => "no_documents_to_merge",
             Self::PageMissingMediabox => "page_missing_mediabox",
             Self::InvalidExportItemKind => "invalid_export_item_kind",
-            Self::ExternalUrlNotAllowed => "external_url_not_allowed",
             Self::OutputPathNotAuthorized => "output_path_not_authorized",
         }
     }
@@ -120,10 +118,6 @@ mod tests {
             (
                 UserFacingErrorCode::InvalidExportItemKind,
                 "invalid_export_item_kind",
-            ),
-            (
-                UserFacingErrorCode::ExternalUrlNotAllowed,
-                "external_url_not_allowed",
             ),
             (
                 UserFacingErrorCode::OutputPathNotAuthorized,

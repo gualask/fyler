@@ -1,11 +1,11 @@
 import { UpdateDialogView } from '@/app/updates/UpdateDialog';
 
-type UpdateFixtureView = 'available' | 'installing' | 'error';
+type UpdateFixtureView = 'available' | 'workflow-open' | 'installing' | 'error';
 
 function getView(search: string): UpdateFixtureView {
     const value = new URLSearchParams(search).get('view');
 
-    if (value === 'installing' || value === 'error') {
+    if (value === 'workflow-open' || value === 'installing' || value === 'error') {
         return value;
     }
 
@@ -24,12 +24,15 @@ export function UpdateDialogFixturePage() {
                     </p>
                     <h1 className="text-2xl font-semibold">Update dialog preview</h1>
                     <p className="max-w-2xl text-sm leading-6 text-ui-text-secondary">
-                        Browser-safe fixture for available, installing, and error states of the
-                        updater dialog.
+                        Browser-safe fixture for available, open-workflow, installing, and error
+                        states of the updater dialog.
                     </p>
                     <div className="flex flex-wrap gap-3 text-sm">
                         <a href="/?dev=update-dialog" className="btn-ghost">
                             Available
+                        </a>
+                        <a href="/?dev=update-dialog&amp;view=workflow-open" className="btn-ghost">
+                            Workflow open
                         </a>
                         <a href="/?dev=update-dialog&amp;view=installing" className="btn-ghost">
                             Installing
@@ -46,6 +49,7 @@ export function UpdateDialogFixturePage() {
                 installing={view === 'installing'}
                 progress={view === 'installing' ? 72 : null}
                 error={view === 'error' ? 'Network unavailable' : null}
+                workflowOpen={view === 'workflow-open'}
                 onInstall={() => undefined}
                 onDismiss={() => undefined}
             />

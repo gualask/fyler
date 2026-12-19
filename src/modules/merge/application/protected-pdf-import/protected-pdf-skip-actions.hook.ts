@@ -1,15 +1,12 @@
 import { useCallback } from 'react';
 import { useDocumentSourcesPort } from '@/capabilities/document-sources/source.port';
+import type { RecordDiagnostic } from '@/shared/diagnostics';
 import type {
     FinishPendingPasswordImport,
     ShowNextPasswordImportOrFinish,
 } from './protected-pdf-dialog-controller.hook';
 import type { ProtectedPdfPasswordDialogData } from './protected-pdf-dialog-state';
-import {
-    currentPasswordImport,
-    type RecordDiagnostic,
-    skipCurrentPasswordFile,
-} from './protected-pdf-import.logic';
+import { currentPasswordImport, skipCurrentPasswordFile } from './protected-pdf-import.logic';
 import type { PendingPasswordImportRef, UnlockInFlightRef } from './protected-pdf-import.refs';
 
 export function useProtectedPdfSkipActions({

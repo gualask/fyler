@@ -68,64 +68,68 @@ pub(crate) enum BatchFailureReason {
     CompressionFailed,
 }
 
+/// What a run did with one file. A value the file does not have is left out of the message: the
+/// frontend reads a missing size as "no output", not as an output of zero bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BatchFileResult {
     pub source_id: String,
     pub source_path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub output_path: Option<String>,
     pub status: BatchFileStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub skip_reason: Option<BatchSkipReason>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_reason: Option<BatchFailureReason>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub original_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub output_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub original_dimensions: Option<PixelDimensions>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub output_dimensions: Option<PixelDimensions>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub page_count: Option<u32>,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BatchSummary {
-    pub compressed: usize,
-    pub already_optimized: usize,
-    pub skipped: usize,
-    pub failed: usize,
-    pub original_bytes: u64,
-    pub output_bytes: u64,
-}
-
-impl BatchSummary {
-    pub(super) fn from_results(results: &[BatchFileResult]) -> Self {
-        let mut summary = Self::default();
-        for result in results {
-            match result.status {
-                BatchFileStatus::Compressed => summary.compressed += 1,
-                BatchFileStatus::AlreadyOptimized => summary.already_optimized += 1,
-                BatchFileStatus::Skipped => summary.skipped += 1,
-                BatchFileStatus::Failed => summary.failed += 1,
-            }
-            summary.original_bytes = summary
-                .original_bytes
-                .saturating_add(result.original_bytes.unwrap_or(0));
-            summary.output_bytes = summary
-                .output_bytes
-                .saturating_add(result.output_bytes.unwrap_or(0));
-        }
-        summary
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BatchCompressionResult {
     pub files: Vec<BatchFileResult>,
-    pub summary: BatchSummary,
 }
 
 #[cfg(test)]
 mod tests {
-    use super::BatchFailureReason;
+    use super::{BatchFailureReason, BatchFileResult, BatchFileStatus};
+
+    #[test]
+    fn a_file_with_no_output_goes_out_without_the_values_it_lacks() {
+        let skipped = BatchFileResult {
+            source_id: "source".to_string(),
+            source_path: "source/file".to_string(),
+            output_path: None,
+            status: BatchFileStatus::Skipped,
+            skip_reason: None,
+            failure_reason: None,
+            original_bytes: Some(5_000),
+            output_bytes: None,
+            original_dimensions: None,
+            output_dimensions: None,
+            page_count: None,
+        };
+
+        assert_eq!(
+            serde_json::to_value(skipped).unwrap(),
+            serde_json::json!({
+                "sourceId": "source",
+                "sourcePath": "source/file",
+                "status": "skipped",
+                "originalBytes": 5_000,
+            })
+        );
+    }
 
     #[test]
     fn failure_reasons_keep_the_names_the_frontend_translates() {

@@ -11,7 +11,7 @@ mod session;
 
 pub(crate) use contracts::{
     BatchCompressionRequest, BatchCompressionResult, BatchCompressionSettings, BatchFailureReason,
-    BatchFileResult, BatchFileStatus, BatchSkipReason, BatchSummary, PixelDimensions,
+    BatchFileResult, BatchFileStatus, BatchSkipReason, PixelDimensions,
 };
 #[cfg(test)]
 pub(crate) use image::RasterFileFormat;

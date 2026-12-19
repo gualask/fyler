@@ -17,9 +17,22 @@ test('stores a discovered update', () => {
     assert.deepEqual(state, {
         ...initialAppUpdaterState,
         update: UPDATE,
-        available: true,
-        version: '1.2.3',
+        checkStatus: 'available',
     });
+});
+
+test('offers a postponed update again when a new check finds it', () => {
+    const postponed = appUpdaterReducer(
+        appUpdaterReducer(initialAppUpdaterState, { type: 'update-found', update: UPDATE }),
+        { type: 'dismissed' },
+    );
+    const checking = appUpdaterReducer(postponed, { type: 'check-started' });
+    const found = appUpdaterReducer(checking, { type: 'update-found', update: UPDATE });
+
+    assert.equal(postponed.dismissed, true);
+    assert.equal(checking.checkStatus, 'checking');
+    assert.equal(found.checkStatus, 'available');
+    assert.equal(found.dismissed, false);
 });
 
 test('tracks install progress', () => {
@@ -27,7 +40,7 @@ test('tracks install progress', () => {
         {
             ...initialAppUpdaterState,
             update: UPDATE,
-            available: true,
+            checkStatus: 'available',
         },
         { type: 'install-started' },
     );
@@ -67,8 +80,7 @@ test('dismisses the update dialog', () => {
         {
             ...initialAppUpdaterState,
             update: UPDATE,
-            available: true,
-            version: UPDATE.version,
+            checkStatus: 'available',
             error: 'old error',
         },
         { type: 'dismissed' },
