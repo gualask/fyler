@@ -6,6 +6,8 @@
 
 mod analysis;
 mod candidate;
+mod hidden_pixels;
+mod masks;
 mod plan;
 mod raster;
 mod rewrite;

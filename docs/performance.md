@@ -37,6 +37,30 @@ and keeps the UI responsive even when many files are dropped at once.
 The goal is not maximum throughput at all costs. The goal is predictable
 latency and avoiding resource contention with export and preview rendering.
 
+Images also share the budget described in [Decoding images together](#decoding-images-together).
+
+### Decoding images together
+
+Decoded pixels are the largest thing the backend holds in memory, so every decode of a source image
+— import previews, thumbnails, PDF export, batch compression — passes the gate in
+`src-tauri/src/shared/raster_compression/source/gate.rs`. PDF image optimization bounds its own
+batches instead.
+
+Images are decoded at the same time while two limits hold:
+
+- together they weigh no more than the largest single image Fyler accepts, so many images at once
+  need no more memory for their pixels than one image at the limit
+- there are at most four of them, so many small images do not take every core
+
+An image weighs what its decode holds in memory. A JPEG that will be shrunk is reduced by the
+decoder itself, to the smallest of its half, quarter, and eighth sizes that covers the target, so it
+weighs less and more of them run at once. A progressive JPEG still weighs its full size, because the
+decoder keeps it whole until the last scan.
+
+A source reads its size before it is admitted, one source at a time. While images wait, at most one
+encoded file read from disk is held in memory for them, and a large image is not overtaken by
+smaller ones.
+
 ### Layout-aware PDF image optimization
 
 Embedded PDF image optimization is split into:
@@ -98,10 +122,12 @@ This helps performance indirectly:
 
 - source classification is done once up front
 - the embed policy is chosen before building the PDF page
-- JPEG sources no longer inflate into large raw RGB payloads in `Original`
+- JPEG and opaque PNG sources that need no change enter the PDF with the data of their file, never
+  as raw pixels
+- images encoded without loss are compressed as soon as their page is built, so the document does
+  not hold their raw pixels until the save
 
-That last point is both a correctness and performance win: it reduces memory and
-output-size blowups for common photo inputs.
+The rules are in [PDF export](pdf-export.md#jpeg-and-png-fast-path).
 
 ### Imported image display previews
 
@@ -112,15 +138,16 @@ bounded preview on demand. Both paths return JPEG bytes directly; MIME type and 
 fixed by the preview pipeline rather than sent as JSON metadata.
 
 The shared generator lives in
-`src-tauri/src/shared/raster_compression/preview.rs`. JPEG uses the
-decoder's native reduction before the exact resize, while WebP decodes directly
-to the requested size. Other formats use the generic bounded decoder. Every
+`src-tauri/src/shared/raster_compression/preview.rs`. JPEG is
+[reduced by its decoder](#decoding-images-together) before the exact resize, while WebP decodes
+directly to the requested size. Other formats use the generic bounded decoder. Every
 path produces an RGB JPEG preview, flattening transparency on white when needed.
 
 ### Batch compression
 
 Batch compression uses a dedicated two-thread Rayon pool. This bounds CPU and memory pressure while
-still allowing independent files to progress concurrently. Output paths are planned before parallel
+still allowing independent files to progress concurrently; images among them also pass the
+[decode gate](#decoding-images-together). Output paths are planned before parallel
 work begins, and one completion event is emitted per source so the UI can update without polling or
 waiting for the entire batch.
 
@@ -134,6 +161,17 @@ The save path uses the compatibility-first writer described in
 [PDF export](pdf-export.md). The performance consequence is that compression
 effort is focused on image payloads (where the gain is real) instead of fragile
 container tricks, so saving stays predictable and never retries or falls back.
+
+### Preparing the images of an export
+
+An image is decoded, resized, and encoded on its own, while the pages of the document are added in
+order. `prepare_ahead` in `src-tauri/src/shared/raster_compression/prepare_ahead.rs` does the first
+part on as many threads as images are [decoded together](#decoding-images-together), and hands the
+results over in page order. Create a PDF and both outputs of front/back use it.
+
+In a PDF, what waits to be added is already encoded, as it will be in the document, so it takes no
+memory the finished document would not. The JPEG output of front/back holds its two images as they
+are drawn. When a page fails, the images not started yet are left out.
 
 ### Export composition avoids intermediate documents
 
@@ -243,7 +281,8 @@ rendering, and backend-generated image previews described above.
 
 Some things are intentionally conservative:
 
-- the backend does not parallelize every export step
+- the backend does not parallelize every export step: pages are added, and the file is written, one
+  after the other
 - imported images with alpha are flattened instead of using full PDF alpha masks
 - the save path prefers compatibility over maximum structural PDF compression
 
@@ -259,6 +298,8 @@ Today, Fyler gets most of its performance wins from:
 - using layout-aware image optimization
 - using an optimized resize backend
 - using compact backend-generated previews for imported images
+- decoding several images at once within a fixed memory budget
+- preparing the images of an export while its pages are composed
 - bounded parallel batch compression with incremental result updates
 - deduplicated PDF preview rendering
 - lazy rendering in the preview modal

@@ -62,8 +62,8 @@ attempt to preserve interactive structures (forms/outlines) from input PDFs.
 
 Imported image files become pages directly inside the final document:
 
-- JPEG images can use a fast path that embeds the source bitstream directly when
-  no resize, explicit JPEG quality, or metadata orientation transform is required
+- JPEG and PNG images can use a [fast path](#jpeg-and-png-fast-path) that embeds the data of the
+  source file directly
 - other imported images are decoded, optionally rotated, then encoded according
   to the selected export preset
 - the page geometry is derived from the chosen fit mode (`fit`, `contain`,
@@ -113,8 +113,8 @@ This lives outside the PDF composition module on purpose.
 ### Source inspection
 
 Fyler inspects a workflow-neutral source descriptor containing the detected
-format, dimensions, and alpha information. The embedding policy uses that
-descriptor directly: JPEG and WebP take the lossy path, while PNG, BMP, and
+format, dimensions, alpha information, and [color profile](#color-profiles).
+The embedding policy uses that descriptor directly: JPEG and WebP take the lossy path, while PNG, BMP, and
 other decoded formats take the conservative lossless-or-unknown path.
 
 The policy does not try to preserve original bytes. It preserves the **content
@@ -126,7 +126,8 @@ Current preset policy for imported image pages:
 
 - `Original`
   - JPEG sources are embedded as-is when no resize is required
-  - lossless or unknown sources stay raw/lossless inside the PDF (except WebP)
+  - lossless or unknown sources keep every pixel inside the PDF (except WebP), in one of the
+    [lossless encodings](#lossless-encoding)
 - `Light`
   - same conservative philosophy as `Original`
   - JPEG sources are embedded as-is when no resize is required and no JPEG quality was chosen
@@ -151,18 +152,42 @@ Important semantic note:
 This avoids the previous failure mode where a JPEG source image could become a
 huge raw RGB stream inside the final PDF.
 
-### JPEG fast path
+### JPEG and PNG fast path
 
-When the source image is a JPEG and no downscale, explicit quality, or metadata orientation
-transform is required, Fyler embeds the original JPEG bitstream directly in the PDF image XObject
-(`DCTDecode`).
+When no downscale and no metadata orientation transform is required, Fyler embeds the data of the
+source file directly in the PDF image XObject:
 
-This avoids:
+- a JPEG keeps its bitstream (`DCTDecode`), unless a quality was chosen
+- an opaque PNG keeps its deflated rows (`FlateDecode` with a PNG predictor) under `Original` and
+  `Light`, when it is eight-bit gray or RGB and not interlaced
 
-- unnecessary decode / re-encode work
-- generational quality loss
+This avoids unnecessary decode / re-encode work, and for a JPEG generational quality loss. The image
+takes in the PDF the space it takes in its file.
 
-When any of those transformations is required, Fyler decodes and re-encodes.
+In any other case Fyler decodes and re-encodes.
+
+### Lossless encoding
+
+A lossless source that is decoded — a PNG with transparency, a palette, or a new size, a BMP, a
+TIFF — is deflated with or without PNG row filters. The filters make photographs and gradients
+smaller and flat graphics, such as screenshots, larger, so a quick pass with each decides
+(`encode_lossless` in `src-tauri/src/shared/pdf/image_embedding/encode.rs`).
+
+### Color profiles
+
+The profile of an imported image goes wherever its pixels go, so that they keep their look: a photo
+from a phone is usually in Display P3, and its reds would fade if it were read as sRGB.
+
+- RGB pixels keep their values and their ICC profile. In a PDF the image becomes `ICCBased`, and the
+  images with the same profile share one copy of it (`DocumentProfiles`). Previews and the JPEG, PNG,
+  and WebP files of batch compression embed it.
+- Gray and CMYK sources that must be decoded become RGB, which their profile does not describe:
+  their colors are converted to sRGB. A gray source on the fast path keeps its profile.
+- An image without a profile, or with a damaged one, is read as before. So is a CMYK TIFF, whose
+  decoder gives RGB pixels already.
+
+`ColorProfile` in `src-tauri/src/shared/raster_compression/color_profile.rs` owns the reading and the
+conversion.
 
 ### Alpha handling
 
@@ -193,7 +218,7 @@ Only downscaling is performed (never upscaling).
 
 ### Rotation handling
 
-For imported JPEG pages that take the fast path, quarter-turn rotation is applied via a PDF
+For imported pages that take the fast path, quarter-turn rotation is applied via a PDF
 transform matrix in the page content stream (without rotating pixels).
 
 ## Images already embedded in PDFs
@@ -228,15 +253,29 @@ The optimizer currently supports these embedded PDF image cases:
 - `DeviceGray`
 - `DeviceRGB`
 - `DeviceCMYK`
+- `ICCBased` with one, three, or four components
 - raw streams with simple supported filters
 - JPEG streams (`DCTDecode`)
+- images with an `SMask` of their same size that only says how opaque each pixel is
 
 It skips risky or unsupported cases, including:
 
-- images with `Mask` or `SMask`
+- images with a `Mask` or with any other `SMask`, such as one with a `Matte`, which is part of the
+  colors
+- the images a mask is made of, also when the soft mask of a graphics state draws them: compression
+  noise in a mask shows as specks around what it cuts out
+- other color spaces, and ICC profiles with a `Range` of their own, such as Lab: a JPEG would mix
+  their lightness with their color
 - unsupported filters
 - unsupported bit depths
 - ambiguous or risky stream structures
+
+The pixels that a soft mask hides are usually black. Before a masked image is resized or encoded they
+take the color of the visible pixels around them (`hidden_pixels.rs`), or they would darken the
+border of what the mask shows. The mask itself is never rewritten.
+
+A rewritten image keeps its color space entry, and so its ICC profile: samples are never converted
+from one color space to another.
 
 The optimizer never blocks export if a single candidate cannot be optimized.
 
@@ -261,7 +300,8 @@ temporary source. The backend owns the authoritative portrait or landscape A4 ge
 the same compression settings to both regions.
 
 PDF output uses the positioned-image composer and the compatibility-first atomic save path. JPEG
-output renders the same layout directly to one raster file. Both formats support quarter-turn source
+output renders the same layout directly to one raster file, in sRGB because the two images can come
+with different [color profiles](#color-profiles). Both formats support quarter-turn source
 rotation; the preview uses the same backend geometry as export.
 
 ## Batch compression
@@ -318,7 +358,7 @@ pair in `src-tauri/src/shared/raster_compression/profile.rs`: a quality sent wit
 used, and a request without a quality leaves it automatic (`AUTOMATIC_LOSSY_QUALITY`).
 
 Create-a-PDF and front/back send the default quality (`DEFAULT_JPEG_QUALITY`) as no quality at all,
-so the automatic policy applies and the [JPEG fast path](#jpeg-fast-path) stays available: they
+so the automatic policy applies and the [fast path](#jpeg-and-png-fast-path) stays available: they
 compose a new document, where re-encoding a JPEG the preset would not resize would only cost
 quality.
 
@@ -353,6 +393,7 @@ happened during development:
 - optimized PDFs must still save and reload correctly
 - imported JPEGs in `Original` must stay JPEG-backed
 - imported PNGs in `Balanced` must switch to JPEG as intended
+- imported PNGs in `Original` must keep every pixel
 - save must not rely on object streams
 
 These tests are important because the export path is correctness-critical and

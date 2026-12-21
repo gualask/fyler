@@ -1,8 +1,9 @@
 use anyhow::{Context, Result};
 use lopdf::{Dictionary, Document as PdfDoc, Object, ObjectId, Stream};
 
-use super::image_page::{EmbeddedImageXObject, prepare_positioned_image};
-use super::{ImageEmbeddingOptions, QuarterTurn};
+use super::image_page::prepare_positioned_image;
+use super::{DocumentProfiles, ImageEmbeddingOptions, QuarterTurn};
+use crate::shared::raster_compression::prepare_ahead;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PdfRect {
@@ -18,21 +19,6 @@ pub struct PositionedImage<'a> {
     pub clip_rect: Option<PdfRect>,
     pub rotation: QuarterTurn,
     pub options: &'a ImageEmbeddingOptions,
-}
-
-fn image_stream(xobject: EmbeddedImageXObject) -> Stream {
-    let mut dictionary = Dictionary::new();
-    dictionary.set("Type", Object::Name(b"XObject".to_vec()));
-    dictionary.set("Subtype", Object::Name(b"Image".to_vec()));
-    dictionary.set("FylerImportedImage", Object::Boolean(true));
-    dictionary.set("Width", Object::Integer(i64::from(xobject.width_px)));
-    dictionary.set("Height", Object::Integer(i64::from(xobject.height_px)));
-    dictionary.set("ColorSpace", Object::Name(xobject.color_space.to_vec()));
-    dictionary.set("BitsPerComponent", Object::Integer(8));
-    if let Some(filter) = xobject.filter {
-        dictionary.set("Filter", Object::Name(filter.to_vec()));
-    }
-    Stream::new(dictionary, xobject.data)
 }
 
 fn image_matrix(rect: PdfRect, rotation: QuarterTurn) -> (f64, f64, f64, f64, f64, f64) {
@@ -86,6 +72,7 @@ fn image_content(name: &str, image: &PositionedImage<'_>, rotation: QuarterTurn)
 /// applies optional clipping and rotation, and writes the page resources/content stream.
 pub fn append_positioned_images_as_page(
     doc: &mut PdfDoc,
+    profiles: &mut DocumentProfiles,
     page_width: f64,
     page_height: f64,
     images: &[PositionedImage<'_>],
@@ -99,17 +86,25 @@ pub fn append_positioned_images_as_page(
     let mut xobjects = Dictionary::new();
     let mut content = format!("1 g 0 0 {page_width:.4} {page_height:.4} re f\n");
 
-    for (index, image) in images.iter().enumerate() {
+    let prepared: Vec<Result<_>> = prepare_ahead(
+        images,
+        |image| {
+            let (xobject, applied_rotation) = prepare_positioned_image(
+                image.path,
+                image.rotation,
+                image.options,
+                image.draw_rect.width,
+                image.draw_rect.height,
+            )?;
+            Ok((xobject.prepare()?, applied_rotation))
+        },
+        |prepared| prepared.collect(),
+    );
+    for (index, (image, prepared)) in images.iter().zip(prepared).enumerate() {
         let name = format!("Im{index}");
-        let (xobject, applied_rotation) = prepare_positioned_image(
-            image.path,
-            image.rotation,
-            image.options,
-            image.draw_rect.width,
-            image.draw_rect.height,
-        )
-        .with_context(|| format!("prepare positioned image {index}"))?;
-        let image_id = doc.add_object(image_stream(xobject));
+        let (prepared, applied_rotation) =
+            prepared.with_context(|| format!("prepare positioned image {index}"))?;
+        let image_id = prepared.add_to(doc, profiles);
         xobjects.set(name.as_bytes(), Object::Reference(image_id));
         content.push_str(&image_content(&name, image, applied_rotation));
     }

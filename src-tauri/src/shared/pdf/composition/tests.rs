@@ -1,7 +1,7 @@
 use super::PdfComposer;
 use crate::shared::error::{UserFacingError, UserFacingErrorCode};
 use crate::shared::pdf::image_embedding::{
-    ImageEmbeddingOptions, ImageFit, QuarterTurn as PdfQuarterTurn,
+    ImageEmbeddingOptions, ImageFit, QuarterTurn as PdfQuarterTurn, prepare_image_page,
 };
 
 use anyhow::Context;
@@ -175,12 +175,12 @@ fn composer_merge_image_and_single_pdf_page_stays_smaller_than_full_fixture() ->
         "sample fixture must have at least 3 pages"
     );
     let mut composer = PdfComposer::new();
-    composer.push_image_page(
+    composer.push_image_page(prepare_image_page(
         image_path.to_string_lossy().as_ref(),
         ImageFit::Contain,
         PdfQuarterTurn::Identity,
         &ImageEmbeddingOptions::original(),
-    )?;
+    )?);
     let mut memo = std::collections::HashMap::new();
     composer.push_pdf_page(&source_doc, &mut memo, 3, PdfQuarterTurn::Identity)?;
     let mut merged = composer.finish().context("finish composition")?;

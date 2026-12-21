@@ -1,11 +1,15 @@
 use super::{
-    MAX_SOURCE_IMAGE_BYTES, MAX_WEBP_INPUT_BYTES, SourceImageFormat, source_format,
-    source_image_dimensions, source_image_format, source_image_requires_orientation,
-    validate_image_dimensions, validate_source_byte_size, with_source_image,
+    SourceImageFormat, source_format, source_image_dimensions, source_image_format,
+    with_source_image,
 };
-use image::{GenericImageView, ImageFormat, RgbImage};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Barrier};
+use crate::shared::raster_compression::{ColorProfile, JpegColor, encode_jpeg};
+use anyhow::Context;
+use image::{
+    DynamicImage, GenericImageView, GrayImage, ImageEncoder, ImageFormat, RgbImage,
+    codecs::png::PngEncoder,
+};
+use std::sync::mpsc;
+use std::time::Duration;
 
 #[test]
 fn detects_jpeg_format() {
@@ -29,22 +33,6 @@ fn detects_webp_format() {
         source_format(Some(ImageFormat::WebP)),
         SourceImageFormat::WebP
     );
-}
-
-#[test]
-fn image_dimensions_enforce_both_axis_and_pixel_budgets() {
-    assert!(validate_image_dimensions(8_000, 8_000).is_ok());
-    assert!(validate_image_dimensions(0, 100).is_err());
-    assert!(validate_image_dimensions(32_769, 1).is_err());
-    assert!(validate_image_dimensions(16_384, 16_384).is_err());
-}
-
-#[test]
-fn source_byte_limits_are_format_specific_and_exact() {
-    assert!(validate_source_byte_size(MAX_SOURCE_IMAGE_BYTES, false).is_ok());
-    assert!(validate_source_byte_size(MAX_SOURCE_IMAGE_BYTES + 1, false).is_err());
-    assert!(validate_source_byte_size(MAX_WEBP_INPUT_BYTES, true).is_ok());
-    assert!(validate_source_byte_size(MAX_WEBP_INPUT_BYTES + 1, true).is_err());
 }
 
 fn jpeg_with_orientation(width: u32, height: u32, orientation: u16) -> anyhow::Result<Vec<u8>> {
@@ -82,17 +70,39 @@ fn source_dimensions_and_decode_apply_exif_orientation() -> anyhow::Result<()> {
         source_image_dimensions(path.to_string_lossy().as_ref())?,
         (2, 4)
     );
-    assert!(source_image_requires_orientation(
-        path.to_string_lossy().as_ref()
-    )?);
-    with_source_image(path.to_string_lossy().as_ref(), |image, descriptor| {
-        assert_eq!(image.dimensions(), (2, 4));
-        assert_eq!((descriptor.width, descriptor.height), (2, 4));
-        Ok(())
-    })?;
+    with_source_image(
+        path.to_string_lossy().as_ref(),
+        |_, _| None,
+        |image, descriptor| {
+            assert_eq!(image.dimensions(), (2, 4));
+            assert_eq!((descriptor.width, descriptor.height), (2, 4));
+            Ok(())
+        },
+    )?;
 
     let _ = std::fs::remove_file(path);
     Ok(())
+}
+
+#[test]
+fn a_jpeg_to_reduce_is_loaded_smaller_and_still_tells_its_size() -> anyhow::Result<()> {
+    const TURNED_CLOCKWISE: u16 = 6;
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("photo.jpg");
+    std::fs::write(&path, jpeg_with_orientation(640, 320, TURNED_CLOCKWISE)?)?;
+
+    with_source_image(
+        path.to_string_lossy().as_ref(),
+        |width, height| {
+            assert_eq!((width, height), (320, 640));
+            Some((70, 140))
+        },
+        |image, descriptor| {
+            assert_eq!(image.dimensions(), (80, 160));
+            assert_eq!((descriptor.width, descriptor.height), (320, 640));
+            Ok(())
+        },
+    )
 }
 
 #[test]
@@ -123,48 +133,147 @@ fn a_source_reports_the_format_of_its_content_whatever_its_name() -> anyhow::Res
 
         assert_eq!(source_image_format(&path)?, format, "{name}");
         assert_eq!(source_image_dimensions(&path)?, (4, 2), "{name}");
-        with_source_image(&path, |image, descriptor| {
-            assert_eq!(image.dimensions(), (4, 2), "{name}");
-            assert_eq!(descriptor.format, format, "{name}");
-            Ok(())
-        })?;
+        with_source_image(
+            &path,
+            |_, _| None,
+            |image, descriptor| {
+                assert_eq!(image.dimensions(), (4, 2), "{name}");
+                assert_eq!(descriptor.format, format, "{name}");
+                Ok(())
+            },
+        )?;
     }
     Ok(())
 }
 
 #[test]
-fn source_image_operations_do_not_overlap_their_pixel_buffer_phase() -> anyhow::Result<()> {
-    const WORKERS: usize = 4;
-    let path = std::env::temp_dir().join(format!("fyler-image-gate-{}.png", uuid::Uuid::new_v4()));
+fn small_source_images_are_worked_on_at_the_same_time() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("small.png");
     RgbImage::new(2, 2).save(&path)?;
-    let path = Arc::new(path);
-    let barrier = Arc::new(Barrier::new(WORKERS));
-    let active = Arc::new(AtomicUsize::new(0));
-    let max_active = Arc::new(AtomicUsize::new(0));
+    let path = path.to_string_lossy();
 
-    let handles = (0..WORKERS)
-        .map(|_| {
-            let path = path.clone();
-            let barrier = barrier.clone();
-            let active = active.clone();
-            let max_active = max_active.clone();
-            std::thread::spawn(move || -> anyhow::Result<()> {
-                barrier.wait();
-                with_source_image(path.to_string_lossy().as_ref(), |_image, _descriptor| {
-                    let now = active.fetch_add(1, Ordering::SeqCst) + 1;
-                    max_active.fetch_max(now, Ordering::SeqCst);
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                    active.fetch_sub(1, Ordering::SeqCst);
-                    Ok(())
-                })
+    let (sender, receiver) = mpsc::channel();
+    with_source_image(
+        &path,
+        |_, _| None,
+        |_, _| {
+            std::thread::scope(|scope| {
+                scope.spawn(|| sender.send(with_source_image(&path, |_, _| None, |_, _| Ok(()))));
+                receiver.recv_timeout(Duration::from_secs(10))
             })
-        })
-        .collect::<Vec<_>>();
+            .context("the second image waited for the first")?
+        },
+    )
+}
 
-    for handle in handles {
-        handle.join().expect("image operation worker")?;
+/// Adds a profile to a JPEG, in the one segment a small profile takes.
+fn with_profile(mut jpeg: Vec<u8>, profile: &ColorProfile) -> anyhow::Result<Vec<u8>> {
+    let mut segment = vec![0xff, 0xe2];
+    segment.extend_from_slice(&u16::try_from(profile.icc().len() + 16)?.to_be_bytes());
+    segment.extend_from_slice(b"ICC_PROFILE\0\x01\x01");
+    segment.extend_from_slice(profile.icc());
+    jpeg.splice(2..2, segment);
+    Ok(jpeg)
+}
+
+#[test]
+fn a_decoded_source_keeps_the_look_its_profile_describes() -> anyhow::Result<()> {
+    const SIZE: (u32, u32) = (32, 16);
+    let jpeg = |pixel: &[u8], color| {
+        encode_jpeg(
+            &pixel.repeat((SIZE.0 * SIZE.1) as usize),
+            SIZE.0,
+            SIZE.1,
+            color,
+            95,
+        )
+    };
+    let png = |image: DynamicImage, profile: &ColorProfile| -> anyhow::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        let mut encoder = PngEncoder::new(&mut bytes);
+        encoder.set_icc_profile(profile.icc().to_vec())?;
+        image.write_with_encoder(encoder)?;
+        Ok(bytes)
+    };
+    let p3 = ColorProfile::display_p3();
+    let gray = ColorProfile::dark_gray();
+    let ink = ColorProfile::black_ink_only();
+    let red = [200, 60, 30];
+    let red_webp = webpx::EncoderConfig::new()
+        .quality(95.0)
+        .icc_profile(p3.icc())
+        .encode_rgb(&red.repeat(32 * 16), 32, 16, webpx::Unstoppable)
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+
+    // Red keeps its samples along with their profile. The others end up in sRGB, where the middle
+    // of the dark gray is darker and the inks that print nothing leave the paper white.
+    let dark = 100;
+    let cases = [
+        (
+            "RGB JPEG",
+            with_profile(jpeg(&red, JpegColor::Rgb)?, &p3)?,
+            red,
+            Some(&p3),
+        ),
+        (
+            "RGB PNG",
+            png(RgbImage::from_pixel(32, 16, image::Rgb(red)).into(), &p3)?,
+            red,
+            Some(&p3),
+        ),
+        ("WebP", red_webp, red, Some(&p3)),
+        (
+            "gray JPEG",
+            with_profile(jpeg(&[128], JpegColor::Luma)?, &gray)?,
+            [dark; 3],
+            None,
+        ),
+        (
+            "gray PNG",
+            png(
+                GrayImage::from_pixel(32, 16, image::Luma([128])).into(),
+                &gray,
+            )?,
+            [dark; 3],
+            None,
+        ),
+        (
+            "CMYK JPEG, colored inks",
+            with_profile(jpeg(&[200, 40, 90, 0], JpegColor::Cmyk)?, &ink)?,
+            [255; 3],
+            None,
+        ),
+        (
+            "CMYK JPEG, black ink",
+            with_profile(jpeg(&[0, 0, 0, 255], JpegColor::Cmyk)?, &ink)?,
+            [0; 3],
+            None,
+        ),
+        (
+            "RGB JPEG with the profile of a gray",
+            with_profile(jpeg(&red, JpegColor::Rgb)?, &gray)?,
+            red,
+            None,
+        ),
+    ];
+    let folder = tempfile::tempdir()?;
+    for (name, bytes, expected, profile) in cases {
+        let path = folder.path().join(name);
+        std::fs::write(&path, bytes)?;
+        with_source_image(
+            path.to_string_lossy().as_ref(),
+            |_, _| None,
+            |image, descriptor| {
+                assert_eq!(descriptor.color_profile.as_ref(), profile, "{name}");
+                let pixel = image.into_rgb8().get_pixel(8, 8).0;
+                assert!(
+                    (0..3).all(|channel| pixel[channel].abs_diff(expected[channel]) <= 6),
+                    "{name}: {pixel:?} instead of {expected:?}"
+                );
+                Ok(())
+            },
+        )?;
     }
-    assert_eq!(max_active.load(Ordering::SeqCst), 1);
-    let _ = std::fs::remove_file(path.as_ref());
     Ok(())
 }

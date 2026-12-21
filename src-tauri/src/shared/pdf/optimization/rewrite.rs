@@ -14,7 +14,14 @@ fn jpeg_color(color: RasterColor) -> JpegColor {
     }
 }
 
-fn encode_raster_as_jpeg(raster: &Raster, quality: u8) -> Result<Vec<u8>> {
+/// Encodes a raster so that a PDF reader gets its samples back.
+///
+/// A PDF reads the CMYK samples of a JPEG as they are stored, while `encode_jpeg` stores them
+/// inverted, as JPEG files do: inverting them first cancels that out.
+fn encode_raster_as_jpeg(raster: &mut Raster, quality: u8) -> Result<Vec<u8>> {
+    if raster.color() == RasterColor::Cmyk {
+        raster.invert();
+    }
     encode_jpeg(
         raster.data(),
         raster.width(),
@@ -24,19 +31,12 @@ fn encode_raster_as_jpeg(raster: &Raster, quality: u8) -> Result<Vec<u8>> {
     )
 }
 
+/// Describes the new samples. The color space stays, with its profile if it has one: the samples keep
+/// their meaning.
 fn normalize_common_dict(stream: &mut Stream, raster: &Raster) {
     stream.dict.set("Width", raster.width() as i64);
     stream.dict.set("Height", raster.height() as i64);
     stream.dict.set("BitsPerComponent", 8);
-    stream.dict.set(
-        "ColorSpace",
-        match raster.color() {
-            RasterColor::Gray => Object::Name(b"DeviceGray".to_vec()),
-            RasterColor::Rgb => Object::Name(b"DeviceRGB".to_vec()),
-            RasterColor::Rgba => unreachable!("PDF optimization does not produce RGBA rasters"),
-            RasterColor::Cmyk => Object::Name(b"DeviceCMYK".to_vec()),
-        },
-    );
     stream.dict.remove(b"DecodeParms");
 }
 
@@ -46,8 +46,8 @@ fn rewrite_raw(stream: &mut Stream, raster: Raster) {
     stream.set_plain_content(raster.into_data());
 }
 
-fn rewrite_jpeg(stream: &mut Stream, raster: Raster, quality: u8) -> Result<()> {
-    let jpeg = encode_raster_as_jpeg(&raster, quality)?;
+fn rewrite_jpeg(stream: &mut Stream, mut raster: Raster, quality: u8) -> Result<()> {
+    let jpeg = encode_raster_as_jpeg(&mut raster, quality)?;
 
     stream.dict.remove(b"Filter");
     stream.set_content(jpeg);

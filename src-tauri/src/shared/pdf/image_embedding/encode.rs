@@ -1,26 +1,22 @@
 use anyhow::Result;
 use image::DynamicImage;
 
-use crate::shared::raster_compression::{JpegColor, Raster, encode_jpeg, flatten_to_white_rgb};
+use crate::shared::raster_compression::{
+    ColorProfile, JpegColor, PngRows, Raster, encode_jpeg, flatten_to_white_rgb,
+};
 
 use super::policy::{ImageEmbedDecision, PdfImageEncoding};
-
-/// Prepared image payload ready to be embedded as a PDF XObject image.
-pub struct PreparedPdfImage {
-    pub width: u32,
-    pub height: u32,
-    /// Image bytes (raw RGB or encoded JPEG) depending on `filter`.
-    pub data: Vec<u8>,
-    /// Optional PDF stream filter name (e.g. `DCTDecode` for JPEG).
-    pub filter: Option<&'static [u8]>,
-}
+use super::xobject::{EmbeddedImageXObject, ImageColorSpace, ImageData};
 
 /// Encodes a decoded image according to the provided embedding decision.
-pub fn prepare_pdf_image(
+///
+/// `color_profile` describes its pixels once they are RGB.
+pub(super) fn prepare_pdf_image(
     img: DynamicImage,
     decision: ImageEmbedDecision,
     resize_to: Option<(u32, u32)>,
-) -> Result<PreparedPdfImage> {
+    color_profile: Option<ColorProfile>,
+) -> Result<EmbeddedImageXObject> {
     let rgb = if decision.flatten_alpha {
         flatten_to_white_rgb(img)
     } else {
@@ -35,38 +31,45 @@ pub fn prepare_pdf_image(
             && (width != raster.width() || height != raster.height())
     });
     let raster = raster.resize(resize_to)?;
-    let (width, height) = (raster.width(), raster.height());
 
-    let (data, filter) = match decision.encoding {
-        PdfImageEncoding::RawRgb => (raster.into_data(), None),
-        PdfImageEncoding::Jpeg { quality } => (
-            encode_jpeg(
+    Ok(EmbeddedImageXObject {
+        width_px: raster.width(),
+        height_px: raster.height(),
+        color_space: ImageColorSpace::Rgb,
+        color_profile,
+        data: match decision.encoding {
+            PdfImageEncoding::Lossless => encode_lossless(raster)?,
+            PdfImageEncoding::Jpeg { quality } => ImageData::Jpeg(encode_jpeg(
                 raster.data(),
                 raster.width(),
                 raster.height(),
                 JpegColor::Rgb,
                 quality,
-            )?,
-            Some(b"DCTDecode".as_ref()),
-        ),
-    };
+            )?),
+        },
+    })
+}
 
-    Ok(PreparedPdfImage {
-        width,
-        height,
-        data,
-        filter,
+/// Encodes every sample exactly, as PNG rows when their filters make the image smaller.
+///
+/// Otherwise the samples get the stronger compression of the document, which on the flat graphics
+/// that end up here takes little time.
+fn encode_lossless(raster: Raster) -> Result<ImageData> {
+    Ok(match PngRows::encode_if_smaller(&raster)? {
+        Some(rows) => ImageData::PngRows(rows.deflated),
+        None => ImageData::Samples(raster.into_data()),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::policy::{ImageEmbedDecision, PdfImageEncoding};
+    use super::super::xobject::ImageData;
     use super::prepare_pdf_image;
     use image::{DynamicImage, RgbImage, RgbaImage};
 
     #[test]
-    fn jpeg_encoding_uses_dct_filter() -> anyhow::Result<()> {
+    fn jpeg_encoding_gives_a_jpeg() -> anyhow::Result<()> {
         let img =
             DynamicImage::ImageRgb8(RgbImage::from_pixel(1600, 900, image::Rgb([120, 140, 160])));
         let prepared = prepare_pdf_image(
@@ -76,10 +79,13 @@ mod tests {
                 encoding: PdfImageEncoding::Jpeg { quality: 82 },
             },
             None,
+            None,
         )?;
 
-        assert_eq!(prepared.filter, Some(b"DCTDecode".as_ref()));
-        assert!(prepared.data.len() < (1600 * 900 * 3) / 10);
+        let ImageData::Jpeg(jpeg) = prepared.data else {
+            anyhow::bail!("expected a JPEG");
+        };
+        assert!(jpeg.len() < (1600 * 900 * 3) / 10);
         Ok(())
     }
 
@@ -97,11 +103,11 @@ mod tests {
                 encoding: PdfImageEncoding::Jpeg { quality: 82 },
             },
             None,
+            None,
         )?;
 
-        assert_eq!(prepared.width, 640);
-        assert_eq!(prepared.height, 360);
-        assert_eq!(prepared.filter, Some(b"DCTDecode".as_ref()));
+        assert_eq!((prepared.width_px, prepared.height_px), (640, 360));
+        assert!(matches!(prepared.data, ImageData::Jpeg(_)));
         Ok(())
     }
 }

@@ -1,6 +1,6 @@
 use super::QuarterTurn;
 
-pub(super) fn rotated_dimensions(
+pub(crate) fn rotated_dimensions(
     width_px: u32,
     height_px: u32,
     quarter_turn: QuarterTurn,

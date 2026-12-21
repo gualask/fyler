@@ -1,20 +1,11 @@
-use std::fs::File;
-use std::io::BufReader;
-
 use anyhow::{Context, Result};
-use image::metadata::Orientation;
-use image::{DynamicImage, RgbImage, RgbaImage};
-use jpeg_decoder::{Decoder as JpegDecoder, PixelFormat};
+use image::RgbImage;
 
 use super::source::{
-    SourceImageFormat, exif_orientation, image_decode_guard, load_source_image_unlocked,
-    read_webp_bytes, source_image_format, validate_image_dimensions,
-    validate_source_image_file_size, webp_orientation,
+    SourceImageFormat, enter_image_decode, load_reduced_webp, load_source_image,
+    source_image_format,
 };
-use super::{
-    JpegColor, MAX_RASTER_DECODE_BYTES, Raster, encode_jpeg, flatten_to_white_rgb,
-    validate_raster_layout,
-};
+use super::{ColorProfile, Raster, encode_jpeg_file, flatten_to_white_rgb};
 
 const IMAGE_PREVIEW_JPEG_QUALITY: u8 = 86;
 
@@ -44,126 +35,19 @@ fn resize_rgb(image: RgbImage, dimensions: (u32, u32)) -> Result<RgbImage> {
         .context("create resized image preview")
 }
 
-fn grayscale_to_rgb(data: &[u8]) -> Vec<u8> {
-    let mut rgb = Vec::with_capacity(data.len().saturating_mul(3));
-    for value in data {
-        rgb.extend_from_slice(&[*value, *value, *value]);
-    }
-    rgb
-}
-
-fn cmyk_to_rgb(data: &[u8]) -> Vec<u8> {
-    let mut rgb = Vec::with_capacity(data.len().saturating_sub(data.len() / 4));
-    let (pixels, _) = data.as_chunks::<4>();
-    for pixel in pixels {
-        let inverse_black = u16::from(255 - pixel[3]);
-        let convert =
-            |channel: u8| (((u16::from(255 - channel) * inverse_black) + 127) / 255) as u8;
-        rgb.extend_from_slice(&[convert(pixel[0]), convert(pixel[1]), convert(pixel[2])]);
-    }
-    rgb
-}
-
-fn jpeg_pixels_to_rgb(
-    data: Vec<u8>,
-    width: u32,
-    height: u32,
-    format: PixelFormat,
-) -> Result<RgbImage> {
-    let rgb = match format {
-        PixelFormat::L8 => grayscale_to_rgb(&data),
-        PixelFormat::RGB24 => data,
-        PixelFormat::CMYK32 => cmyk_to_rgb(&data),
-        PixelFormat::L16 => anyhow::bail!("16-bit grayscale JPEG previews are not supported"),
+/// Decodes a source to the pixels of its preview, with the profile that describes them.
+fn decode_preview(path: &str, max_long_side: u32) -> Result<(RgbImage, Option<ColorProfile>)> {
+    let target = |width, height| target_dimensions(width, height, max_long_side);
+    let entry = enter_image_decode();
+    let (image, descriptor, _permit) = match source_image_format(path)? {
+        SourceImageFormat::WebP => load_reduced_webp(path, entry, target)?,
+        _ => load_source_image(path, entry, |width, height| Some(target(width, height)))?,
     };
-    RgbImage::from_raw(width, height, rgb).context("create decoded JPEG preview")
-}
-
-/// Turns decoded pixels the way the source's metadata asks, as the full decode does.
-fn oriented(image: RgbImage, orientation: Orientation) -> RgbImage {
-    let mut image = DynamicImage::ImageRgb8(image);
-    image.apply_orientation(orientation);
-    image.into_rgb8()
-}
-
-fn decode_jpeg_at_native_scale(
-    path: &str,
-    max_long_side: u32,
-) -> Result<(RgbImage, (u32, u32), Orientation)> {
-    validate_source_image_file_size(path)?;
-    let file = File::open(path).context("open JPEG preview")?;
-    let mut decoder = JpegDecoder::new(BufReader::new(file));
-    decoder.set_max_decoding_buffer_size(MAX_RASTER_DECODE_BYTES as usize);
-    decoder.read_info().context("read JPEG preview metadata")?;
-    let source = decoder.info().context("JPEG preview metadata missing")?;
-    let source_dimensions = (u32::from(source.width), u32::from(source.height));
-    validate_image_dimensions(source_dimensions.0, source_dimensions.1)?;
-    let target = target_dimensions(source_dimensions.0, source_dimensions.1, max_long_side);
-    if target != source_dimensions {
-        decoder
-            .scale(
-                target.0.min(u32::from(u16::MAX)) as u16,
-                target.1.min(u32::from(u16::MAX)) as u16,
-            )
-            .context("scale JPEG while decoding preview")?;
-    }
-
-    let data = decoder.decode().context("decode JPEG preview")?;
-    let decoded = decoder.info().context("decoded JPEG metadata missing")?;
-    let dimensions = (u32::from(decoded.width), u32::from(decoded.height));
-    validate_raster_layout(
-        dimensions.0,
-        dimensions.1,
-        decoded.pixel_format.pixel_bytes(),
-    )?;
-    let image = jpeg_pixels_to_rgb(data, dimensions.0, dimensions.1, decoded.pixel_format)?;
-    Ok((image, target, exif_orientation(decoder.exif_data())))
-}
-
-fn decode_jpeg_preview(path: &str, max_long_side: u32) -> Result<RgbImage> {
-    let (image, target, orientation) = decode_jpeg_at_native_scale(path, max_long_side)?;
-    Ok(oriented(resize_rgb(image, target)?, orientation))
-}
-
-fn decode_webp_preview(path: &str, max_long_side: u32) -> Result<RgbImage> {
-    let bytes = read_webp_bytes(path)?;
-    let info = webpx::ImageInfo::from_webp(&bytes).map_err(|error| anyhow::anyhow!("{error}"))?;
-    validate_image_dimensions(info.width, info.height)?;
-    let target = target_dimensions(info.width, info.height, max_long_side);
-    let decoder = webpx::Decoder::new(&bytes)
-        .map_err(|error| anyhow::anyhow!("{error}"))?
-        .scale(target.0, target.1);
-
-    let image = if info.has_alpha {
-        let (pixels, width, height) = decoder
-            .decode_rgba_raw()
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let rgba =
-            RgbaImage::from_raw(width, height, pixels).context("create decoded WebP preview")?;
-        DynamicImage::ImageRgba8(rgba)
-    } else {
-        let (pixels, width, height) = decoder
-            .decode_rgb_raw()
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let rgb =
-            RgbImage::from_raw(width, height, pixels).context("create decoded WebP preview")?;
-        DynamicImage::ImageRgb8(rgb)
-    };
-    validate_raster_layout(
-        image.width(),
-        image.height(),
-        if info.has_alpha { 4 } else { 3 },
-    )?;
-    Ok(oriented(
+    let preview = resize_rgb(
         flatten_to_white_rgb(image),
-        webp_orientation(&bytes)?,
-    ))
-}
-
-fn decode_generic_preview(path: &str, max_long_side: u32) -> Result<RgbImage> {
-    let (image, descriptor) = load_source_image_unlocked(path)?;
-    let target = target_dimensions(descriptor.width, descriptor.height, max_long_side);
-    resize_rgb(flatten_to_white_rgb(image), target)
+        target(descriptor.width, descriptor.height),
+    )?;
+    Ok((preview, descriptor.color_profile))
 }
 
 /// Generates a bounded JPEG display preview using the most efficient decoder for the source.
@@ -175,19 +59,13 @@ pub(crate) fn generate_image_preview(path: &str, max_long_side: u32) -> Result<V
         max_long_side > 0,
         "image preview dimensions must be positive"
     );
-    let _guard = image_decode_guard();
-    let rgb = match source_image_format(path)? {
-        SourceImageFormat::Jpeg => decode_jpeg_preview(path, max_long_side)
-            .or_else(|_| decode_generic_preview(path, max_long_side))?,
-        SourceImageFormat::WebP => decode_webp_preview(path, max_long_side)?,
-        _ => decode_generic_preview(path, max_long_side)?,
-    };
-    encode_jpeg(
+    let (rgb, profile) = decode_preview(path, max_long_side)?;
+    encode_jpeg_file(
         rgb.as_raw(),
         rgb.width(),
         rgb.height(),
-        JpegColor::Rgb,
         IMAGE_PREVIEW_JPEG_QUALITY,
+        profile.as_ref(),
     )
     .context("encode image preview")
 }
@@ -198,11 +76,10 @@ mod tests {
 
     use image::{GenericImageView, RgbImage};
 
-    use super::{
-        cmyk_to_rgb, decode_jpeg_at_native_scale, generate_image_preview, grayscale_to_rgb,
-    };
+    use super::generate_image_preview;
     use crate::shared::raster_compression::{
-        JpegColor, encode_jpeg, source_image_dimensions, with_source_image,
+        ColorProfile, JpegColor, JpegSource, Raster, RasterColor, encode_jpeg, encode_jpeg_file,
+        encode_webp, source_image_dimensions, with_source_image,
     };
 
     const QUADRANT_COLORS: [[u8; 3]; 4] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
@@ -264,7 +141,7 @@ mod tests {
 
     fn assert_preview_shows_the_exported_picture(path: &std::path::Path) -> anyhow::Result<()> {
         let path = path.to_string_lossy();
-        let exported = with_source_image(&path, |image, _| Ok(image.into_rgb8()))?;
+        let exported = with_source_image(&path, |_, _| None, |image, _| Ok(image.into_rgb8()))?;
         let preview = image::load_from_memory(&generate_image_preview(&path, 32)?)?.into_rgb8();
 
         assert_eq!(
@@ -315,19 +192,15 @@ mod tests {
     }
 
     #[test]
-    fn jpeg_preview_uses_native_decoder_reduction_before_exact_resize() -> anyhow::Result<()> {
-        let path =
-            std::env::temp_dir().join(format!("fyler-jpeg-preview-{}.jpg", uuid::Uuid::new_v4()));
+    fn jpeg_preview_keeps_the_exact_requested_dimensions() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("wide.jpg");
         let encoded = encode_jpeg(&vec![128; 3200 * 800 * 3], 3200, 800, JpegColor::Rgb, 90)?;
         fs::write(&path, encoded)?;
 
-        let (decoded, target, _) = decode_jpeg_at_native_scale(&path.to_string_lossy(), 96)?;
-        assert_eq!(target, (96, 24));
-        assert_eq!(decoded.dimensions(), (400, 100));
         let preview = generate_image_preview(&path.to_string_lossy(), 96)?;
-        assert_eq!(image::load_from_memory(&preview)?.dimensions(), (96, 24));
 
-        let _ = fs::remove_file(path);
+        assert_eq!(image::load_from_memory(&preview)?.dimensions(), (96, 24));
         Ok(())
     }
 
@@ -349,13 +222,58 @@ mod tests {
     }
 
     #[test]
-    fn jpeg_preview_normalizes_grayscale_and_cmyk_pixels_to_rgb() {
-        assert_eq!(
-            grayscale_to_rgb(&[0, 128, 255]),
-            [0, 0, 0, 128, 128, 128, 255, 255, 255]
-        );
-        assert_eq!(cmyk_to_rgb(&[0, 0, 0, 0]), [255, 255, 255]);
-        assert_eq!(cmyk_to_rgb(&[255, 0, 0, 0]), [0, 255, 255]);
-        assert_eq!(cmyk_to_rgb(&[0, 0, 0, 255]), [0, 0, 0]);
+    fn preview_shows_grayscale_and_cmyk_photos_in_their_colors() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let sources = [
+            ("gray.jpg", JpegColor::Luma, vec![180], [180, 180, 180]),
+            (
+                "cyan.jpg",
+                JpegColor::Cmyk,
+                vec![255, 0, 0, 0],
+                [0, 255, 255],
+            ),
+            ("black.jpg", JpegColor::Cmyk, vec![0, 0, 0, 255], [0, 0, 0]),
+        ];
+        for (name, color, pixel, shown) in sources {
+            let path = directory.path().join(name);
+            fs::write(
+                &path,
+                encode_jpeg(&pixel.repeat(64 * 32), 64, 32, color, 95)?,
+            )?;
+
+            assert_preview_shows_the_exported_picture(&path)?;
+            let preview = generate_image_preview(&path.to_string_lossy(), 32)?;
+            for center in quadrant_centers(&image::load_from_memory(&preview)?.into_rgb8()) {
+                assert!(
+                    (0..3).all(|channel| center[channel].abs_diff(shown[channel]) <= 8),
+                    "{name}: the preview shows {center:?} instead of {shown:?}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_preview_carries_the_profile_of_its_source() -> anyhow::Result<()> {
+        let profile = ColorProfile::display_p3();
+        let raster = Raster::new(64, 32, RasterColor::Rgb, quadrant_pixels());
+        let folder = tempfile::tempdir()?;
+        for (name, bytes) in [
+            (
+                "photo.jpg",
+                encode_jpeg_file(raster.data(), 64, 32, 95, Some(&profile))?,
+            ),
+            ("picture.webp", encode_webp(&raster, 95, Some(&profile))?),
+        ] {
+            let path = folder.path().join(name);
+            fs::write(&path, bytes)?;
+            let preview = generate_image_preview(&path.to_string_lossy(), 32)?;
+            assert_eq!(
+                JpegSource::read(&preview)?.color_profile().as_ref(),
+                Some(&profile),
+                "{name}"
+            );
+        }
+        Ok(())
     }
 }

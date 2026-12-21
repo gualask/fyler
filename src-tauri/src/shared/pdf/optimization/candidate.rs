@@ -1,7 +1,9 @@
-use lopdf::{Object, ObjectId};
+use lopdf::{Document as PdfDoc, Object, ObjectId, Stream};
+
+use crate::shared::raster_compression::{RasterColor, validate_raster_layout};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Color spaces supported by the optimizer.
+/// How the samples of an image are laid out, whether or not a profile says what they look like.
 pub enum SupportedColorSpace {
     Gray,
     Rgb,
@@ -9,12 +11,12 @@ pub enum SupportedColorSpace {
 }
 
 impl SupportedColorSpace {
-    /// Returns the number of channels for this color space.
-    pub fn components(self) -> usize {
+    /// The color of the raster its samples decode to.
+    pub fn raster_color(self) -> RasterColor {
         match self {
-            Self::Gray => 1,
-            Self::Rgb => 3,
-            Self::Cmyk => 4,
+            Self::Gray => RasterColor::Gray,
+            Self::Rgb => RasterColor::Rgb,
+            Self::Cmyk => RasterColor::Cmyk,
         }
     }
 }
@@ -44,6 +46,14 @@ pub struct ImageCandidate {
     pub color_space: SupportedColorSpace,
     pub source_encoding: SourceEncoding,
     pub original_size: usize,
+    pub soft_mask: Option<SoftMask>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The image that says how opaque each pixel of a candidate is, as large as the candidate.
+pub struct SoftMask {
+    pub object_id: ObjectId,
+    pub source_encoding: SourceEncoding,
 }
 
 fn dict_u32(obj: &Object, key: &[u8]) -> u32 {
@@ -54,14 +64,48 @@ fn dict_u32(obj: &Object, key: &[u8]) -> u32 {
         .unwrap_or(0) as u32
 }
 
-fn has_risky_mask(obj: &Object) -> bool {
-    let Ok(stream) = obj.as_stream() else {
-        return false;
+/// Reads the soft mask of an image, if it has one.
+///
+/// A mask of another kind is risky, and so is a soft mask that says more than how opaque each pixel
+/// is: with a `Matte` it is part of the colors, which must stay exact.
+fn soft_mask(
+    doc: &PdfDoc,
+    image: &Stream,
+    dimensions: (u32, u32),
+) -> Result<Option<SoftMask>, CandidateSkipReason> {
+    if image.dict.has(b"Mask") {
+        return Err(CandidateSkipReason::Risky);
+    }
+    let Ok(entry) = image.dict.get(b"SMask") else {
+        return Ok(None);
     };
-    stream.dict.get(b"Mask").is_ok() || stream.dict.get(b"SMask").is_ok()
+    let Ok((Some(object_id), object @ Object::Stream(mask))) = doc.dereference(entry) else {
+        return Err(CandidateSkipReason::Risky);
+    };
+    let opacity_only = !mask.dict.has(b"Matte")
+        && !mask.dict.has(b"Decode")
+        && bits_per_component(mask) == 8
+        && (dict_u32(object, b"Width"), dict_u32(object, b"Height")) == dimensions
+        && image_color_space(doc, object) == Ok(SupportedColorSpace::Gray);
+    if !opacity_only {
+        return Err(CandidateSkipReason::Risky);
+    }
+    Ok(Some(SoftMask {
+        object_id,
+        source_encoding: source_encoding(object)?,
+    }))
 }
 
-fn supported_color_space_name(name: &[u8]) -> Result<SupportedColorSpace, CandidateSkipReason> {
+fn bits_per_component(image: &Stream) -> i64 {
+    image
+        .dict
+        .get(b"BitsPerComponent")
+        .ok()
+        .and_then(|value| value.as_i64().ok())
+        .unwrap_or(8)
+}
+
+fn device_color_space(name: &[u8]) -> Result<SupportedColorSpace, CandidateSkipReason> {
     match name {
         b"DeviceRGB" => Ok(SupportedColorSpace::Rgb),
         b"DeviceGray" => Ok(SupportedColorSpace::Gray),
@@ -70,26 +114,64 @@ fn supported_color_space_name(name: &[u8]) -> Result<SupportedColorSpace, Candid
     }
 }
 
-fn color_space_name(color_space: &Object) -> Result<&[u8], CandidateSkipReason> {
-    match color_space {
-        Object::Name(name) => Ok(name.as_slice()),
-        Object::Array(items) => items
-            .first()
-            .and_then(|item| item.as_name().ok())
-            .ok_or(CandidateSkipReason::Risky),
+/// Tells which device color the samples of an ICC profile are laid out like.
+///
+/// A range of its own marks samples that are not amounts of light or ink, such as Lab: a JPEG would
+/// mix their lightness with their color.
+fn icc_color_space(
+    doc: &PdfDoc,
+    parameters: &[Object],
+) -> Result<SupportedColorSpace, CandidateSkipReason> {
+    let profile = parameters
+        .first()
+        .and_then(|profile| doc.dereference(profile).ok())
+        .and_then(|(_, profile)| profile.as_stream().ok())
+        .ok_or(CandidateSkipReason::Risky)?;
+    if let Ok(range) = profile.dict.get_deref(b"Range", doc)
+        && !is_unit_range(range)
+    {
+        return Err(CandidateSkipReason::Unsupported);
+    }
+    match profile.dict.get_deref(b"N", doc).and_then(Object::as_i64) {
+        Ok(1) => Ok(SupportedColorSpace::Gray),
+        Ok(3) => Ok(SupportedColorSpace::Rgb),
+        Ok(4) => Ok(SupportedColorSpace::Cmyk),
         _ => Err(CandidateSkipReason::Risky),
     }
 }
 
-fn image_color_space(obj: &Object) -> Result<SupportedColorSpace, CandidateSkipReason> {
+/// Whether every component goes from 0 to 1, as it does when a profile gives no range.
+fn is_unit_range(range: &Object) -> bool {
+    range.as_array().is_ok_and(|limits| {
+        limits.iter().enumerate().all(|(index, limit)| {
+            let expected = if index % 2 == 0 { 0.0 } else { 1.0 };
+            limit.as_float().is_ok_and(|limit| limit == expected)
+        })
+    })
+}
+
+fn image_color_space(
+    doc: &PdfDoc,
+    obj: &Object,
+) -> Result<SupportedColorSpace, CandidateSkipReason> {
     let stream = obj
         .as_stream()
         .map_err(|_| CandidateSkipReason::Unsupported)?;
     let color_space = stream
         .dict
-        .get(b"ColorSpace")
+        .get_deref(b"ColorSpace", doc)
         .map_err(|_| CandidateSkipReason::Risky)?;
-    color_space_name(color_space).and_then(supported_color_space_name)
+    match color_space {
+        Object::Name(name) => device_color_space(name),
+        Object::Array(items) => match items.split_first() {
+            Some((Object::Name(name), parameters)) if name == b"ICCBased" => {
+                icc_color_space(doc, parameters)
+            }
+            Some((Object::Name(name), _)) => device_color_space(name),
+            _ => Err(CandidateSkipReason::Risky),
+        },
+        _ => Err(CandidateSkipReason::Risky),
+    }
 }
 
 fn source_encoding(obj: &Object) -> Result<SourceEncoding, CandidateSkipReason> {
@@ -115,6 +197,7 @@ fn source_encoding(obj: &Object) -> Result<SourceEncoding, CandidateSkipReason> 
 /// - `Some(Ok(candidate))` when it is an eligible candidate
 /// - `Some(Err(reason))` when it is an image but should be skipped
 pub fn discover_candidate(
+    doc: &PdfDoc,
     object_id: ObjectId,
     obj: &Object,
     skip_fyler_imported: bool,
@@ -134,18 +217,7 @@ pub fn discover_candidate(
         return Some(Err(CandidateSkipReason::Unsupported));
     }
 
-    if has_risky_mask(obj) {
-        return Some(Err(CandidateSkipReason::Risky));
-    }
-
-    if stream
-        .dict
-        .get(b"BitsPerComponent")
-        .ok()
-        .and_then(|value| value.as_i64().ok())
-        .unwrap_or(8)
-        != 8
-    {
+    if bits_per_component(stream) != 8 {
         return Some(Err(CandidateSkipReason::Unsupported));
     }
 
@@ -155,13 +227,14 @@ pub fn discover_candidate(
         return Some(Err(CandidateSkipReason::Risky));
     }
 
-    Some(image_color_space(obj).and_then(|color_space| {
-        crate::shared::raster_compression::validate_raster_layout(
-            width,
-            height,
-            color_space.components(),
-        )
-        .map_err(|_| CandidateSkipReason::Risky)?;
+    let soft_mask = match soft_mask(doc, stream, (width, height)) {
+        Ok(soft_mask) => soft_mask,
+        Err(reason) => return Some(Err(reason)),
+    };
+
+    Some(image_color_space(doc, obj).and_then(|color_space| {
+        validate_raster_layout(width, height, color_space.raster_color())
+            .map_err(|_| CandidateSkipReason::Risky)?;
         source_encoding(obj).map(|encoding| ImageCandidate {
             object_id,
             width,
@@ -169,6 +242,7 @@ pub fn discover_candidate(
             color_space,
             source_encoding: encoding,
             original_size: stream.content.len(),
+            soft_mask,
         })
     }))
 }

@@ -6,7 +6,10 @@ use super::{
     RasterFileFormat, StandaloneImageOutputMode, StandaloneImageRequest, StandaloneImageResult,
     UnsupportedImageReason, compress_standalone_image, output_format, output_quality,
 };
-use crate::shared::raster_compression::CompressionPreset;
+use crate::shared::raster_compression::{
+    ColorProfile, CompressionPreset, Raster, RasterColor, encode_jpeg_file, encode_png,
+    encode_webp, with_source_image_bytes,
+};
 
 fn request(bytes: &[u8], mode: StandaloneImageOutputMode) -> StandaloneImageRequest<'_> {
     StandaloneImageRequest {
@@ -345,4 +348,44 @@ fn corrupt_supported_input_is_reported_as_failed() {
         compress_standalone_image(request(source, StandaloneImageOutputMode::KeepSourceFormat)),
         StandaloneImageResult::Failed
     ));
+}
+
+#[test]
+fn every_output_carries_the_profile_of_its_source() -> anyhow::Result<()> {
+    let profile = ColorProfile::display_p3();
+    let raster = Raster::new(64, 64, RasterColor::Rgb, [200, 60, 30].repeat(64 * 64));
+    let sources = [
+        encode_jpeg_file(raster.data(), 64, 64, 100, Some(&profile))?,
+        encode_png(&raster, Some(&profile))?,
+        encode_webp(&raster, 100, Some(&profile))?,
+    ];
+    for source in sources {
+        // Bytes after the picture make any output small enough to replace the source.
+        let source = [source, vec![0; 16_384]].concat();
+        for mode in [
+            StandaloneImageOutputMode::KeepSourceFormat,
+            StandaloneImageOutputMode::ConvertToJpeg,
+        ] {
+            let StandaloneImageResult::Compressed(output) =
+                compress_standalone_image(request(&source, mode))
+            else {
+                anyhow::bail!("expected a padded source to be recompressed");
+            };
+            let format = image::guess_format(&output.bytes)?;
+            with_source_image_bytes(
+                &output.bytes,
+                format,
+                |_, _| None,
+                |_, descriptor| {
+                    assert_eq!(
+                        descriptor.color_profile.as_ref(),
+                        Some(&profile),
+                        "{format:?}"
+                    );
+                    Ok(())
+                },
+            )?;
+        }
+    }
+    Ok(())
 }

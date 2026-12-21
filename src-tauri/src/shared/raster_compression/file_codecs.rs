@@ -7,16 +7,23 @@ use image::{
     },
 };
 
-use super::{Raster, RasterColor};
+use super::{ColorProfile, Raster, RasterColor};
 
-pub(crate) fn encode_png(raster: &Raster) -> Result<Vec<u8>> {
+pub(crate) fn encode_png(raster: &Raster, profile: Option<&ColorProfile>) -> Result<Vec<u8>> {
     let color = match raster.color() {
         RasterColor::Rgb => ExtendedColorType::Rgb8,
         RasterColor::Rgba => ExtendedColorType::Rgba8,
         _ => anyhow::bail!("PNG output requires RGB or RGBA pixels"),
     };
     let mut encoded = Vec::new();
-    PngEncoder::new_with_quality(&mut encoded, CompressionType::Best, FilterType::Adaptive)
+    let mut encoder =
+        PngEncoder::new_with_quality(&mut encoded, CompressionType::Best, FilterType::Adaptive);
+    if let Some(profile) = profile {
+        encoder
+            .set_icc_profile(profile.icc().to_vec())
+            .context("failed to add the color profile to PNG")?;
+    }
+    encoder
         .write_image(raster.data(), raster.width(), raster.height(), color)
         .context("failed to encode PNG")?;
     Ok(encoded)
@@ -39,8 +46,15 @@ pub(crate) fn encode_bmp(raster: &Raster) -> Result<Vec<u8>> {
     Ok(encoded)
 }
 
-pub(crate) fn encode_webp(raster: &Raster, quality: u8) -> Result<Vec<u8>> {
-    let config = webpx::EncoderConfig::new().quality(f32::from(quality));
+pub(crate) fn encode_webp(
+    raster: &Raster,
+    quality: u8,
+    profile: Option<&ColorProfile>,
+) -> Result<Vec<u8>> {
+    let mut config = webpx::EncoderConfig::new().quality(f32::from(quality));
+    if let Some(profile) = profile {
+        config = config.icc_profile(profile.icc());
+    }
     match raster.color() {
         RasterColor::Rgb => config
             .encode_rgb(
@@ -78,11 +92,11 @@ mod tests {
             ],
         );
 
-        let png = encode_png(&raster)?;
+        let png = encode_png(&raster, None)?;
         let png = image::load_from_memory_with_format(&png, image::ImageFormat::Png)?.into_rgba8();
         assert_eq!(png.get_pixel(0, 0).0, [10, 20, 30, 40]);
 
-        let webp = encode_webp(&raster, 92)?;
+        let webp = encode_webp(&raster, 92, None)?;
         let (pixels, width, height) =
             webpx::decode_rgba(&webp).map_err(|error| anyhow::anyhow!("{error}"))?;
         assert_eq!((width, height), (2, 2));

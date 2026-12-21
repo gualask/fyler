@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### Improved
+
+- Importing and batch compressing several images is faster: Fyler now works on more than one at a
+  time.
+- Creating a PDF from several images is faster, above all when their size is reduced: Fyler now
+  prepares more than one at a time. Front/back documents, PDF and JPEG, prepare their two images
+  together.
+- Batch compression of large JPEG images takes less time.
+- Creating a PDF from PNG images with the `Original` or `Light` preset is much faster: a PNG without
+  transparency is no longer compressed again. PDFs made from PNG photos are also smaller.
+- Images with an embedded color profile inside a PDF are now compressed too, and keep their profile.
+  Before, a PDF made only of such images did not get any smaller.
+- Images with transparency inside a PDF are now compressed too: their colors are, while what makes
+  them transparent stays exact.
+- JPEG previews, and JPEG images reduced inside a PDF, stay closer to the original picture.
+
+### Fixed
+
+- Fixed photos with a color profile, such as those of most phones, losing their colors in previews,
+  PDFs, front/back documents, and compressed images: reds came out faded. Gray and CMYK photos with
+  a profile keep their look too.
+- Fixed uncompressed CMYK images inside a PDF coming out with inverted colors when compression
+  turned them into JPEG.
+- Fixed faint specks appearing around shadows and cut-outs with transparency inside a PDF, whose
+  masks were compressed as if they were photos.
+- Fixed images stored with PNG row filters inside a PDF being left out of compression and, in Create
+  a PDF, reported as not optimized.
+
 ## 2.1.0 - 2026-12-19
 
 ### Added

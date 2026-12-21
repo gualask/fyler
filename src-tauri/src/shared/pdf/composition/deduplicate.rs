@@ -34,7 +34,19 @@ fn is_eligible_image(stream: &Stream) -> bool {
         && !stream.dict.has(b"Mask")
         && !stream.dict.has(b"SMask")
         && !stream.dict.has(b"ImageMask")
-        && !dictionary_contains_indirect_reference(&stream.dict)
+        && !stream
+            .dict
+            .iter()
+            .any(|(key, value)| !is_color_profile(key, value) && contains_indirect_reference(value))
+}
+
+/// Whether an entry only refers to a color profile, which describes an image without being part of
+/// it: two images with the same one show the same picture.
+fn is_color_profile(key: &[u8], value: &Object) -> bool {
+    key == b"ColorSpace"
+        && matches!(value, Object::Array(items)
+            if matches!(items.as_slice(), [Object::Name(name), Object::Reference(_)]
+                if name == b"ICCBased"))
 }
 
 fn content_fingerprint(content: &[u8]) -> u64 {
@@ -110,7 +122,7 @@ fn apply_replacements(document: &mut PdfDoc, replacements: &HashMap<ObjectId, Ob
 ///
 /// Hashes only select possible matches. Images are merged only after their encoded bytes and
 /// complete direct dictionaries compare equal. Masked images and dictionaries containing
-/// indirect references are deliberately excluded.
+/// indirect references other than a color profile are deliberately excluded.
 pub(crate) fn deduplicate_large_image_streams(document: &mut PdfDoc) -> usize {
     let candidates = eligible_image_candidates(document);
     let replacements = duplicate_replacements(document, candidates);
@@ -211,6 +223,30 @@ mod tests {
         assert_eq!(page_image_reference(&document, page_ids[0])?, image_ids[0]);
         assert_eq!(page_image_reference(&document, page_ids[1])?, image_ids[0]);
         Ok(())
+    }
+
+    #[test]
+    fn shares_identical_images_only_when_their_profile_is_the_same() {
+        let bytes = vec![59; MIN_IMAGE_STREAM_BYTES];
+        for (same_profile, shared) in [(true, 1), (false, 0)] {
+            let (mut document, image_ids, _) = document_with_images(vec![
+                image_stream(bytes.clone(), b""),
+                image_stream(bytes.clone(), b""),
+            ]);
+            let profiles = [
+                document.add_object(Stream::new(dictionary! { "N" => 3 }, b"one".to_vec())),
+                document.add_object(Stream::new(dictionary! { "N" => 3 }, b"other".to_vec())),
+            ];
+            for (index, image_id) in image_ids.iter().enumerate() {
+                let profile = profiles[if same_profile { 0 } else { index }];
+                let color_space = vec![Object::from("ICCBased"), profile.into()];
+                let image = document.get_object_mut(*image_id).expect("image");
+                let image = image.as_stream_mut().expect("stream");
+                image.dict.set("ColorSpace", color_space);
+            }
+
+            assert_eq!(deduplicate_large_image_streams(&mut document), shared);
+        }
     }
 
     #[test]

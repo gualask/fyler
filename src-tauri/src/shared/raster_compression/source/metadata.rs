@@ -1,17 +1,9 @@
 use anyhow::{Context, Result};
 use image::{ImageDecoder, ImageFormat, metadata::Orientation};
 
-use super::{
-    SourceReader, image_decode_guard, open_source_reader, read_webp_bytes,
-    validate_image_dimensions,
-};
-
-pub(super) fn webp_dimensions_and_bytes(path: &str) -> Result<((u32, u32), Vec<u8>)> {
-    let bytes = read_webp_bytes(path)?;
-    let info = webpx::ImageInfo::from_webp(&bytes).map_err(|error| anyhow::anyhow!("{error}"))?;
-    validate_image_dimensions(info.width, info.height)?;
-    Ok(((info.width, info.height), bytes))
-}
+use super::limits::{read_source_file, validate_image_dimensions};
+use super::webp::{webp_info, webp_orientation};
+use super::{SourceReader, enter_image_decode, open_source_reader};
 
 fn orientation_swaps_dimensions(orientation: Orientation) -> bool {
     matches!(
@@ -23,7 +15,8 @@ fn orientation_swaps_dimensions(orientation: Orientation) -> bool {
     )
 }
 
-fn oriented_dimensions(dimensions: (u32, u32), orientation: Orientation) -> (u32, u32) {
+/// The size an image has once turned, or had before: the same sides swap both ways.
+pub(super) fn oriented_dimensions(dimensions: (u32, u32), orientation: Orientation) -> (u32, u32) {
     if orientation_swaps_dimensions(orientation) {
         (dimensions.1, dimensions.0)
     } else {
@@ -35,12 +28,6 @@ fn oriented_dimensions(dimensions: (u32, u32), orientation: Orientation) -> (u32
 pub(crate) fn exif_orientation(exif: Option<&[u8]>) -> Orientation {
     exif.and_then(Orientation::from_exif_chunk)
         .unwrap_or(Orientation::NoTransforms)
-}
-
-pub(crate) fn webp_orientation(bytes: &[u8]) -> Result<Orientation> {
-    let exif = webpx::get_exif(bytes)
-        .map_err(|error| anyhow::anyhow!("failed to read WebP EXIF metadata: {error}"))?;
-    Ok(exif_orientation(exif.as_deref()))
 }
 
 fn generic_image_metadata(reader: SourceReader) -> Result<((u32, u32), Orientation)> {
@@ -58,21 +45,16 @@ fn generic_image_metadata(reader: SourceReader) -> Result<((u32, u32), Orientati
 fn source_image_metadata(path: &str) -> Result<((u32, u32), Orientation)> {
     let reader = open_source_reader(path)?;
     if reader.format() == Some(ImageFormat::WebP) {
-        let (dimensions, bytes) = webp_dimensions_and_bytes(path)?;
-        return Ok((dimensions, webp_orientation(&bytes)?));
+        let bytes = read_source_file(path, reader.format())?;
+        let info = webp_info(&bytes)?;
+        return Ok(((info.width, info.height), webp_orientation(&bytes)?));
     }
     generic_image_metadata(reader)
 }
 
-/// Reads source dimensions under the same resource gate used by full image decodes.
+/// Reads source dimensions in the turn of a decode, since it may read the whole file.
 pub(crate) fn source_image_dimensions(path: &str) -> Result<(u32, u32)> {
-    let _guard = image_decode_guard();
+    let _entry = enter_image_decode();
     let (dimensions, orientation) = source_image_metadata(path)?;
     Ok(oriented_dimensions(dimensions, orientation))
-}
-
-/// Reports whether decoding must apply a metadata transform before user edits.
-pub(crate) fn source_image_requires_orientation(path: &str) -> Result<bool> {
-    let _guard = image_decode_guard();
-    Ok(source_image_metadata(path)?.1 != Orientation::NoTransforms)
 }

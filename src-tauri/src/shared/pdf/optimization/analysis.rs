@@ -7,7 +7,7 @@ mod resources;
 mod transform;
 mod walker;
 
-use resources::page_resources;
+use resources::{ResourceMap, decode_form, page_resources};
 use transform::AffineTransform;
 use walker::walk_operations;
 
@@ -56,6 +56,24 @@ fn analyze_page_image_usages(
         &mut active_forms,
     );
     usages
+}
+
+/// Lists the images that a form draws, also through other forms.
+pub(super) fn images_drawn_by_form(doc: &PdfDoc, form_id: ObjectId) -> Vec<ObjectId> {
+    let Some((resources, content)) = decode_form(doc, form_id, &ResourceMap::default()) else {
+        return Vec::new();
+    };
+    let mut usages = HashMap::new();
+    let mut active_forms = std::collections::HashSet::from([form_id]);
+    walk_operations(
+        doc,
+        &resources,
+        &content.operations,
+        AffineTransform::identity(),
+        &mut usages,
+        &mut active_forms,
+    );
+    usages.into_keys().collect()
 }
 
 fn merge_page_image_usages(

@@ -165,6 +165,7 @@ mod tests {
             color_space: SupportedColorSpace::Rgb,
             source_encoding: SourceEncoding::Jpeg,
             original_size: 200_000,
+            soft_mask: None,
         }
     }
 

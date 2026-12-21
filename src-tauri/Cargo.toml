@@ -37,11 +37,12 @@ anyhow = "1"
 thiserror = "2"
 tempfile = "3"
 rayon = "1"
+moxcms = "0.8"
 fast_image_resize = { version = "6", default-features = false, features = ["std"] }
-jpeg-decoder = { version = "0.3", default-features = false }
 jpeg-encoder = { version = "0.7", default-features = false, features = ["std"] }
 webpx = { version = "0.4.0", default-features = false, features = ["decode", "encode", "icc", "std"] }
 url = "2"
+zune-jpeg = "0.5.17"
 tauri-plugin-updater = { version = "2", optional = true }
 tauri-plugin-process = { version = "2", optional = true }
 
@@ -67,7 +68,13 @@ opt-level = 3
 [profile.dev.package.libwebp-sys]
 opt-level = 3
 
+[profile.dev.package.moxcms]
+opt-level = 3
+
 [profile.dev.package.webpx]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
 opt-level = 3
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]

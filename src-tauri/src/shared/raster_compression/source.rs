@@ -1,26 +1,35 @@
-use anyhow::{Context, Result};
-use image::{
-    DynamicImage, GenericImageView, ImageDecoder, ImageFormat, ImageReader, Limits, RgbImage,
-    RgbaImage,
-};
+//! Source images: the format of a file, and its pixels, turned upright and within the shared
+//! decode budget.
+
+use std::borrow::Cow;
 use std::fs::File;
-use std::io::BufReader;
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::io::{BufRead, BufReader, Cursor, Seek};
 
-mod bytes;
+use anyhow::{Context, Result};
+use image::{DynamicImage, ImageFormat, ImageReader};
+
+use super::ColorProfile;
+
+mod gate;
+mod generic;
+mod jpeg;
+mod limits;
 mod metadata;
-pub(crate) use bytes::with_source_image_bytes;
-use metadata::webp_dimensions_and_bytes;
-pub(super) use metadata::{exif_orientation, webp_orientation};
-pub(crate) use metadata::{source_image_dimensions, source_image_requires_orientation};
+mod webp;
 
-const MAX_IMAGE_DIMENSION: u32 = 32_768;
-const MAX_IMAGE_PIXELS: u64 = 64 * 1024 * 1024;
-const MAX_SOURCE_IMAGE_BYTES: u64 = 256 * 1024 * 1024;
-const MAX_WEBP_INPUT_BYTES: u64 = 64 * 1024 * 1024;
-pub(crate) const MAX_RASTER_DECODE_BYTES: u64 = 256 * 1024 * 1024;
-
-static IMAGE_DECODE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+use gate::DecodePermit;
+pub(super) use gate::{DecodeEntry, MAX_CONCURRENT_DECODES, enter_image_decode};
+use generic::load_generic_source_image;
+use jpeg::load_jpeg_source_image;
+pub(super) use limits::{MAX_IMAGE_DIMENSION, validate_image_dimensions};
+pub(crate) use limits::{MAX_RASTER_DECODE_BYTES, validate_raster_layout};
+use limits::{
+    image_decode_limits, read_source_file, validate_source_byte_size, validate_source_file_size,
+};
+pub(super) use metadata::exif_orientation;
+pub(crate) use metadata::source_image_dimensions;
+pub(super) use webp::load_reduced_webp;
+use webp::load_webp_source_image;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SourceImageFormat {
@@ -31,131 +40,37 @@ pub(crate) enum SourceImageFormat {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 /// Workflow-neutral metadata about a source image.
 pub(crate) struct SourceImageDescriptor {
     pub(crate) format: SourceImageFormat,
     pub(crate) has_alpha: bool,
+    /// The size of the source once oriented, also when it is decoded smaller.
     pub(crate) width: u32,
     pub(crate) height: u32,
+    /// The profile of the decoded pixels, once they are RGB.
+    pub(crate) color_profile: Option<ColorProfile>,
 }
 
-pub(super) fn image_decode_guard() -> MutexGuard<'static, ()> {
-    IMAGE_DECODE_LOCK
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
+/// A decoded source, with the share of the decode budget its pixels take while they are used.
+pub(super) type LoadedImage = (DynamicImage, SourceImageDescriptor, DecodePermit<'static>);
 
-fn validate_source_bytes(bytes: &[u8], webp: bool) -> Result<()> {
-    validate_source_byte_size(u64::try_from(bytes.len()).unwrap_or(u64::MAX), webp)
-}
-
-fn validate_source_byte_size(byte_size: u64, webp: bool) -> Result<()> {
-    let limit = if webp {
-        MAX_WEBP_INPUT_BYTES
-    } else {
-        MAX_SOURCE_IMAGE_BYTES
-    };
-    anyhow::ensure!(
-        byte_size <= limit,
-        "Image input exceeds the supported size limit"
-    );
-    Ok(())
-}
-
-pub(super) fn validate_image_dimensions(width: u32, height: u32) -> Result<()> {
-    anyhow::ensure!(width > 0 && height > 0, "Image has invalid dimensions");
-    anyhow::ensure!(
-        width <= MAX_IMAGE_DIMENSION && height <= MAX_IMAGE_DIMENSION,
-        "Image dimensions exceed the supported limit"
-    );
-    anyhow::ensure!(
-        u64::from(width).saturating_mul(u64::from(height)) <= MAX_IMAGE_PIXELS,
-        "Image pixel count exceeds the supported limit"
-    );
-    Ok(())
-}
-
-pub(crate) fn validate_raster_layout(width: u32, height: u32, components: usize) -> Result<()> {
-    validate_image_dimensions(width, height)?;
-    let decoded_bytes = u64::from(width)
-        .saturating_mul(u64::from(height))
-        .saturating_mul(u64::try_from(components).unwrap_or(u64::MAX));
-    anyhow::ensure!(
-        decoded_bytes <= MAX_RASTER_DECODE_BYTES,
-        "Decoded raster exceeds the supported memory limit"
-    );
-    Ok(())
-}
-
-pub(super) fn read_webp_bytes(path: &str) -> Result<Vec<u8>> {
-    let byte_size = std::fs::metadata(path)
-        .context("Failed to inspect WebP image")?
-        .len();
-    anyhow::ensure!(
-        byte_size <= MAX_WEBP_INPUT_BYTES,
-        "WebP input exceeds the supported size limit"
-    );
-    std::fs::read(path).context("Failed to read WebP image")
-}
-
-pub(super) fn validate_source_image_file_size(path: &str) -> Result<()> {
-    let byte_size = std::fs::metadata(path)
-        .context("Failed to inspect image")?
-        .len();
-    anyhow::ensure!(
-        byte_size <= MAX_SOURCE_IMAGE_BYTES,
-        "Image input exceeds the supported size limit"
-    );
-    Ok(())
-}
-
-fn image_decode_limits() -> Limits {
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_IMAGE_DIMENSION);
-    limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
-    limits.max_alloc = Some(MAX_RASTER_DECODE_BYTES);
-    limits
-}
-
-fn decode_webp_image(bytes: &[u8], has_alpha: bool) -> Result<DynamicImage> {
-    if has_alpha {
-        let (pixels, width, height) =
-            webpx::decode_rgba(bytes).map_err(|error| anyhow::anyhow!("{error}"))?;
-        let rgba = RgbaImage::from_raw(width, height, pixels)
-            .context("Failed to build RGBA buffer for WebP decode")?;
-        return Ok(DynamicImage::ImageRgba8(rgba));
+/// Loads a source with the decoder of its format.
+///
+/// `content` gives the whole encoded source, for the decoders that need it in memory. `target`
+/// takes the size of the oriented source. Only a JPEG is loaded smaller than it is, and never
+/// below the target: the operation resizes what is left.
+fn load_by_format<'a, R: BufRead + Seek>(
+    reader: ImageReader<R>,
+    content: impl FnOnce() -> Result<Cow<'a, [u8]>>,
+    entry: DecodeEntry<'static>,
+    target: impl FnOnce(u32, u32) -> Option<(u32, u32)>,
+) -> Result<LoadedImage> {
+    match reader.format() {
+        Some(ImageFormat::WebP) => load_webp_source_image(&content()?, entry, |_, _| None),
+        Some(ImageFormat::Jpeg) => load_jpeg_source_image(&content()?, entry, target),
+        _ => load_generic_source_image(reader, entry),
     }
-
-    let (pixels, width, height) =
-        webpx::decode_rgb(bytes).map_err(|error| anyhow::anyhow!("{error}"))?;
-    let rgb = RgbImage::from_raw(width, height, pixels)
-        .context("Failed to build RGB buffer for WebP decode")?;
-    Ok(DynamicImage::ImageRgb8(rgb))
-}
-
-fn load_webp_source_image(path: &str) -> Result<(DynamicImage, SourceImageDescriptor)> {
-    let ((declared_width, declared_height), bytes) = webp_dimensions_and_bytes(path)?;
-    let info = webpx::ImageInfo::from_webp(&bytes).map_err(|error| anyhow::anyhow!("{error}"))?;
-    let mut image = decode_webp_image(&bytes, info.has_alpha)?;
-    let (width, height) = image.dimensions();
-    validate_image_dimensions(width, height)?;
-    anyhow::ensure!(
-        (width, height) == (declared_width, declared_height),
-        "Decoded WebP dimensions differ from its header"
-    );
-    image.apply_orientation(webp_orientation(&bytes)?);
-    let (width, height) = image.dimensions();
-    validate_image_dimensions(width, height)?;
-
-    let descriptor = SourceImageDescriptor {
-        format: SourceImageFormat::WebP,
-        has_alpha: image.color().has_alpha(),
-        width,
-        height,
-    };
-    Ok((image, descriptor))
 }
 
 type SourceReader = ImageReader<BufReader<File>>;
@@ -164,7 +79,7 @@ type SourceReader = ImageReader<BufReader<File>>;
 ///
 /// The file name says the format only when the content matches none the reader knows.
 fn open_source_reader(path: &str) -> Result<SourceReader> {
-    validate_source_image_file_size(path)?;
+    validate_source_file_size(path, None)?;
     let mut reader = ImageReader::open(path)
         .context("Failed to open image")?
         .with_guessed_format()
@@ -173,45 +88,29 @@ fn open_source_reader(path: &str) -> Result<SourceReader> {
     Ok(reader)
 }
 
-fn load_generic_source_image(
-    reader: SourceReader,
-) -> Result<(DynamicImage, SourceImageDescriptor)> {
+/// Loads a source file for an operation that needs it no larger than `target` says.
+pub(super) fn load_source_image(
+    path: &str,
+    entry: DecodeEntry<'static>,
+    target: impl FnOnce(u32, u32) -> Option<(u32, u32)>,
+) -> Result<LoadedImage> {
+    let reader = open_source_reader(path)?;
     let format = reader.format();
-    let mut decoder = reader
-        .into_decoder()
-        .context("Failed to initialize image decoder")?;
-    let declared_dimensions = decoder.dimensions();
-    validate_image_dimensions(declared_dimensions.0, declared_dimensions.1)?;
-    anyhow::ensure!(
-        decoder.total_bytes() <= MAX_RASTER_DECODE_BYTES,
-        "Decoded image exceeds the supported memory limit"
-    );
-    let orientation = decoder
-        .orientation()
-        .context("Failed to read image orientation")?;
-    let mut image = DynamicImage::from_decoder(decoder).context("Failed to decode image")?;
-    image.apply_orientation(orientation);
-    let (width, height) = image.dimensions();
-    validate_image_dimensions(width, height)?;
-
-    let descriptor = SourceImageDescriptor {
-        format: source_format(format),
-        has_alpha: image.color().has_alpha(),
-        width,
-        height,
-    };
-    Ok((image, descriptor))
+    let content = || read_source_file(path, format).map(Cow::Owned);
+    load_by_format(reader, content, entry, target)
 }
 
-pub(super) fn load_source_image_unlocked(
-    path: &str,
-) -> Result<(DynamicImage, SourceImageDescriptor)> {
-    let reader = open_source_reader(path)?;
-    if reader.format() == Some(ImageFormat::WebP) {
-        load_webp_source_image(path)
-    } else {
-        load_generic_source_image(reader)
-    }
+/// Loads a source already in memory, like [`load_source_image`].
+fn load_source_image_bytes(
+    bytes: &[u8],
+    format: ImageFormat,
+    entry: DecodeEntry<'static>,
+    target: impl FnOnce(u32, u32) -> Option<(u32, u32)>,
+) -> Result<LoadedImage> {
+    validate_source_byte_size(u64::try_from(bytes.len()).unwrap_or(u64::MAX), Some(format))?;
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    reader.limits(image_decode_limits());
+    load_by_format(reader, || Ok(Cow::Borrowed(bytes)), entry, target)
 }
 
 /// Reads which format a source holds, from its content rather than its name.
@@ -219,15 +118,29 @@ pub(crate) fn source_image_format(path: &str) -> Result<SourceImageFormat> {
     Ok(source_format(open_source_reader(path)?.format()))
 }
 
-/// Runs a complete source-image operation under the process-wide image memory gate.
+/// Runs a complete source-image operation within the process-wide decode budget.
 ///
-/// Callers keep the gate while converting/resizing/encoding, where most temporary copies exist.
+/// `target` is the size the operation reduces the image to, for the one of the source. The image
+/// comes at that size or larger. It keeps its share of the budget while the operation converts,
+/// resizes, and encodes it, where most temporary copies exist.
 pub(crate) fn with_source_image<T>(
     path: &str,
+    target: impl FnOnce(u32, u32) -> Option<(u32, u32)>,
     operation: impl FnOnce(DynamicImage, SourceImageDescriptor) -> Result<T>,
 ) -> Result<T> {
-    let _guard = image_decode_guard();
-    let (image, descriptor) = load_source_image_unlocked(path)?;
+    let (image, descriptor, _permit) = load_source_image(path, enter_image_decode(), target)?;
+    operation(image, descriptor)
+}
+
+/// Runs an operation on a source already in memory, like [`with_source_image`].
+pub(crate) fn with_source_image_bytes<T>(
+    bytes: &[u8],
+    format: ImageFormat,
+    target: impl FnOnce(u32, u32) -> Option<(u32, u32)>,
+    operation: impl FnOnce(DynamicImage, SourceImageDescriptor) -> Result<T>,
+) -> Result<T> {
+    let (image, descriptor, _permit) =
+        load_source_image_bytes(bytes, format, enter_image_decode(), target)?;
     operation(image, descriptor)
 }
 

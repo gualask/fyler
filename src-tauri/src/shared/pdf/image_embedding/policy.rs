@@ -7,8 +7,8 @@ use crate::shared::raster_compression::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Output encoding used when embedding an image into the exported PDF.
 pub enum PdfImageEncoding {
-    /// Embed raw RGB bytes (largest, but lossless for already-lossless sources).
-    RawRgb,
+    /// Keep every pixel as it is, compressed without loss.
+    Lossless,
     /// Encode to JPEG at the specified quality.
     Jpeg { quality: u8 },
 }
@@ -21,51 +21,37 @@ pub struct ImageEmbedDecision {
     pub encoding: PdfImageEncoding,
 }
 
+/// Whether a source of this format keeps its exact pixels under a preset.
+///
+/// `Original` and `Light` keep the class of the source: only a source that was lossy already is
+/// encoded as JPEG. `Balanced` and `Compact` encode every image as JPEG.
+pub fn stays_lossless(format: SourceImageFormat, preset: CompressionPreset) -> bool {
+    matches!(
+        preset,
+        CompressionPreset::Original | CompressionPreset::Light
+    ) && !matches!(format, SourceImageFormat::Jpeg | SourceImageFormat::WebP)
+}
+
 /// Chooses how a source image should be embedded into the output PDF.
 ///
-/// `Original` and `Light` keep the class of the source: a lossless source stays raw. `Balanced`
-/// and `Compact` encode every image as JPEG. A quality chosen with the preset is the JPEG quality.
+/// A quality chosen with the preset is the JPEG quality; `Original` takes none.
 pub fn decide_image_embed(
     descriptor: &SourceImageDescriptor,
     opts: &ImageEmbeddingOptions,
 ) -> ImageEmbedDecision {
-    let requested_quality = opts
-        .jpeg_quality
-        .unwrap_or(AUTOMATIC_LOSSY_QUALITY)
-        .clamp(1, 100);
-
-    match opts.preset {
-        CompressionPreset::Original => preserve_source_class(descriptor),
-        CompressionPreset::Light => {
-            preserve_source_class_with_quality(descriptor, requested_quality)
-        }
-        CompressionPreset::Balanced | CompressionPreset::Compact => ImageEmbedDecision {
-            flatten_alpha: descriptor.has_alpha,
-            encoding: PdfImageEncoding::Jpeg {
-                quality: requested_quality,
-            },
-        },
-    }
-}
-
-fn preserve_source_class(descriptor: &SourceImageDescriptor) -> ImageEmbedDecision {
-    preserve_source_class_with_quality(descriptor, AUTOMATIC_LOSSY_QUALITY)
-}
-
-fn preserve_source_class_with_quality(
-    descriptor: &SourceImageDescriptor,
-    jpeg_quality: u8,
-) -> ImageEmbedDecision {
+    let encoding = if stays_lossless(descriptor.format, opts.preset) {
+        PdfImageEncoding::Lossless
+    } else {
+        let quality = opts
+            .jpeg_quality
+            .filter(|_| opts.preset != CompressionPreset::Original)
+            .unwrap_or(AUTOMATIC_LOSSY_QUALITY)
+            .clamp(1, 100);
+        PdfImageEncoding::Jpeg { quality }
+    };
     ImageEmbedDecision {
         flatten_alpha: descriptor.has_alpha,
-        encoding: match descriptor.format {
-            SourceImageFormat::Jpeg | SourceImageFormat::WebP => PdfImageEncoding::Jpeg {
-                quality: jpeg_quality,
-            },
-            SourceImageFormat::Png | SourceImageFormat::Bmp | SourceImageFormat::Other => {
-                PdfImageEncoding::RawRgb
-            }
-        },
+        encoding,
     }
 }
 
@@ -83,6 +69,7 @@ mod tests {
             has_alpha,
             width: 1600,
             height: 900,
+            color_profile: None,
         }
     }
 
@@ -101,7 +88,7 @@ mod tests {
     }
 
     #[test]
-    fn original_preserves_lossless_class_with_raw() {
+    fn original_keeps_lossless_sources_lossless() {
         assert_eq!(
             decide_image_embed(
                 &descriptor(SourceImageFormat::Png, false),
@@ -109,13 +96,13 @@ mod tests {
             ),
             ImageEmbedDecision {
                 flatten_alpha: false,
-                encoding: PdfImageEncoding::RawRgb,
+                encoding: PdfImageEncoding::Lossless,
             }
         );
     }
 
     #[test]
-    fn light_keeps_lossless_sources_raw() {
+    fn light_keeps_lossless_sources_lossless() {
         assert_eq!(
             decide_image_embed(
                 &descriptor(SourceImageFormat::Png, false),
@@ -127,7 +114,7 @@ mod tests {
             ),
             ImageEmbedDecision {
                 flatten_alpha: false,
-                encoding: PdfImageEncoding::RawRgb,
+                encoding: PdfImageEncoding::Lossless,
             }
         );
     }
@@ -195,7 +182,7 @@ mod tests {
             ),
             ImageEmbedDecision {
                 flatten_alpha: false,
-                encoding: PdfImageEncoding::RawRgb,
+                encoding: PdfImageEncoding::Lossless,
             }
         );
     }

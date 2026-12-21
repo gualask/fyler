@@ -123,8 +123,8 @@ Every module has the same three layers, each a file or a folder by its size:
 
 - `shared/pdf/` contains workflow-neutral composition, image embedding, metadata, and
   optimization. Its `QuarterTurn` is the one rotation value every workflow reads from the wire.
-- `shared/raster_compression/` owns source inspection, raster decode, compression profiles, image
-  previews, and the file encoders.
+- `shared/raster_compression/` owns source inspection, raster decode and the memory budget it runs
+  within, color profiles, compression profiles, image previews, and the file encoders.
 - `shared/filesystem/` owns output-path authorization and `write_through_sibling`, the one way a
   file reaches its destination: it is written whole into a temporary file in the same directory,
   which takes the destination in a single step on every platform.

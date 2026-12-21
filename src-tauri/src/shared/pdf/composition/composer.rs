@@ -3,8 +3,8 @@ use lopdf::{Document as PdfDoc, Object, ObjectId};
 
 use crate::shared::error::{UserFacingError, UserFacingErrorCode};
 use crate::shared::pdf::image_embedding::{
-    ImageEmbeddingOptions, ImageFit, PositionedImage, QuarterTurn as ImageQuarterTurn,
-    append_image_as_page, append_positioned_images_as_page,
+    DocumentProfiles, ImagePage, PositionedImage, QuarterTurn as ImageQuarterTurn,
+    append_image_page, append_positioned_images_as_page,
 };
 
 use super::object_copier::ObjectCopier;
@@ -16,6 +16,8 @@ use super::page_effective::effective_page_dictionary;
 pub struct PdfComposer {
     doc: PdfDoc,
     page_ids: Vec<ObjectId>,
+    /// The profiles of the images added so far.
+    profiles: DocumentProfiles,
 }
 
 impl PdfComposer {
@@ -24,21 +26,14 @@ impl PdfComposer {
         Self {
             doc: PdfDoc::with_version("1.5"),
             page_ids: Vec::new(),
+            profiles: DocumentProfiles::default(),
         }
     }
 
-    /// Appends an image as a new page in the output document.
-    pub fn push_image_page(
-        &mut self,
-        path: &str,
-        image_fit: ImageFit,
-        quarter_turns: ImageQuarterTurn,
-        optimize: &ImageEmbeddingOptions,
-    ) -> Result<()> {
-        let page_id = append_image_as_page(&mut self.doc, path, image_fit, quarter_turns, optimize)
-            .context("append image page")?;
+    /// Appends a prepared image as a new page in the output document.
+    pub fn push_image_page(&mut self, page: ImagePage) {
+        let page_id = append_image_page(&mut self.doc, &mut self.profiles, page);
         self.page_ids.push(page_id);
-        Ok(())
     }
 
     /// Appends a page whose image positions were resolved by the owning workflow.
@@ -48,9 +43,14 @@ impl PdfComposer {
         page_height: f64,
         images: &[PositionedImage<'_>],
     ) -> Result<()> {
-        let page_id =
-            append_positioned_images_as_page(&mut self.doc, page_width, page_height, images)
-                .context("append positioned image page")?;
+        let page_id = append_positioned_images_as_page(
+            &mut self.doc,
+            &mut self.profiles,
+            page_width,
+            page_height,
+            images,
+        )
+        .context("append positioned image page")?;
         self.page_ids.push(page_id);
         Ok(())
     }
