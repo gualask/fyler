@@ -3,8 +3,6 @@ use lopdf::{Object, Stream};
 
 use crate::shared::raster_compression::{JpegColor, Raster, RasterColor, encode_jpeg};
 
-use super::plan::OutputEncoding;
-
 fn jpeg_color(color: RasterColor) -> JpegColor {
     match color {
         RasterColor::Gray => JpegColor::Luma,
@@ -31,22 +29,10 @@ fn encode_raster_as_jpeg(raster: &mut Raster, quality: u8) -> Result<Vec<u8>> {
     )
 }
 
-/// Describes the new samples. The color space stays, with its profile if it has one: the samples keep
-/// their meaning.
-fn normalize_common_dict(stream: &mut Stream, raster: &Raster) {
-    stream.dict.set("Width", raster.width() as i64);
-    stream.dict.set("Height", raster.height() as i64);
-    stream.dict.set("BitsPerComponent", 8);
-    stream.dict.remove(b"DecodeParms");
-}
-
-fn rewrite_raw(stream: &mut Stream, raster: Raster) {
-    stream.dict.remove(b"Filter");
-    normalize_common_dict(stream, &raster);
-    stream.set_plain_content(raster.into_data());
-}
-
-fn rewrite_jpeg(stream: &mut Stream, mut raster: Raster, quality: u8) -> Result<()> {
+/// Rewrites a PDF image stream as a JPEG of the provided raster.
+///
+/// The color space stays, with its profile if it has one: the samples keep their meaning.
+pub fn rewrite_as_jpeg(stream: &mut Stream, mut raster: Raster, quality: u8) -> Result<()> {
     let jpeg = encode_raster_as_jpeg(&mut raster, quality)?;
 
     stream.dict.remove(b"Filter");
@@ -54,26 +40,9 @@ fn rewrite_jpeg(stream: &mut Stream, mut raster: Raster, quality: u8) -> Result<
     stream
         .dict
         .set("Filter", Object::Name(b"DCTDecode".to_vec()));
-    normalize_common_dict(stream, &raster);
+    stream.dict.set("Width", raster.width() as i64);
+    stream.dict.set("Height", raster.height() as i64);
+    stream.dict.set("BitsPerComponent", 8);
+    stream.dict.remove(b"DecodeParms");
     Ok(())
-}
-
-/// Rewrites a PDF image stream using the provided decoded raster and output encoding.
-///
-/// Returns the rewritten stream size in bytes.
-pub fn rewrite_stream(
-    stream: &mut Stream,
-    raster: Raster,
-    encoding: OutputEncoding,
-) -> Result<usize> {
-    match encoding {
-        OutputEncoding::Raw => {
-            rewrite_raw(stream, raster);
-            Ok(stream.content.len())
-        }
-        OutputEncoding::Jpeg(quality) => {
-            rewrite_jpeg(stream, raster, quality)?;
-            Ok(stream.content.len())
-        }
-    }
 }

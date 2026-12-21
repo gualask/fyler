@@ -45,8 +45,7 @@ pub fn decide_image_embed(
         let quality = opts
             .jpeg_quality
             .filter(|_| opts.preset != CompressionPreset::Original)
-            .unwrap_or(AUTOMATIC_LOSSY_QUALITY)
-            .clamp(1, 100);
+            .unwrap_or(AUTOMATIC_LOSSY_QUALITY);
         PdfImageEncoding::Jpeg { quality }
     };
     ImageEmbedDecision {

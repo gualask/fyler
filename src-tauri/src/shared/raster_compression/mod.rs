@@ -22,10 +22,13 @@ pub(crate) use jpeg::{JpegColor, encode_jpeg, encode_jpeg_file};
 pub(crate) use png_rows::PngRows;
 pub(crate) use prepare_ahead::prepare_ahead;
 pub(crate) use preview::generate_image_preview;
-pub(crate) use profile::{AUTOMATIC_LOSSY_QUALITY, CompressionPreset, resolve_page_profile};
+pub(crate) use profile::{
+    AUTOMATIC_LOSSY_QUALITY, CompressionPreset, ResolvedPageProfile, resolve_page_profile,
+};
 pub(crate) use raster::{Raster, RasterColor};
 pub(crate) use savings::should_keep_original;
 pub(crate) use source::{
-    MAX_RASTER_DECODE_BYTES, SourceImageDescriptor, SourceImageFormat, source_image_dimensions,
-    source_image_format, validate_raster_layout, with_source_image, with_source_image_bytes,
+    MAX_RASTER_DECODE_BYTES, SourceImageDescriptor, SourceImageFormat, max_source_image_bytes,
+    source_image_dimensions, source_image_format, validate_raster_layout, with_source_image,
+    with_source_image_bytes,
 };

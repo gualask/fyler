@@ -11,47 +11,25 @@ const MIN_LONG_SIDE_PX: u32 = 256;
 const MIN_AUTO_JPEG_SOURCE_BYTES: usize = 128 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Output encoding chosen for the rewritten image stream.
-pub enum OutputEncoding {
-    /// Store raw pixels (removes compression filters).
-    Raw,
-    /// Re-encode as JPEG at the given quality.
-    Jpeg(u8),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Concrete optimization plan for a single image candidate.
+/// Concrete optimization plan for a single image candidate, which comes out as a JPEG.
 pub struct OptimizationPlan {
     /// Resize target (in pixels) before re-encoding.
     pub resize_to: Option<(u32, u32)>,
-    pub output_encoding: OutputEncoding,
+    pub jpeg_quality: u8,
 }
 
-/// Builds an optimization plan for a candidate when a resize is beneficial.
+/// Builds a plan for a candidate, unless the options leave it as it is.
 pub fn build_plan(
     candidate: &ImageCandidate,
     usages: Option<&[ImageUsage]>,
     opts: &OptimizationOptions,
 ) -> Option<OptimizationPlan> {
-    let resize_to = choose_resize(candidate, usages, opts)?;
-    let output_encoding = choose_output_encoding(candidate, opts, resize_to)?;
+    let resize_to = choose_resize(candidate, usages, opts);
+    let jpeg_quality = choose_jpeg_quality(candidate, opts, resize_to.is_some())?;
 
     Some(OptimizationPlan {
-        resize_to: Some(resize_to),
-        output_encoding,
-    })
-}
-
-/// Builds a plan that keeps the original dimensions but may change encoding.
-pub fn build_passthrough_plan(
-    candidate: &ImageCandidate,
-    opts: &OptimizationOptions,
-) -> Option<OptimizationPlan> {
-    let output_encoding =
-        choose_output_encoding(candidate, opts, (candidate.width, candidate.height))?;
-    Some(OptimizationPlan {
-        resize_to: None,
-        output_encoding,
+        resize_to,
+        jpeg_quality,
     })
 }
 
@@ -115,27 +93,16 @@ fn effective_dpi(candidate: &ImageCandidate, usage: &ImageUsage) -> Option<f32> 
     Some(dpi_x.min(dpi_y))
 }
 
-fn choose_output_encoding(
+/// A quality asked for applies to every image. A resolution alone reencodes, at the automatic
+/// quality, the images it resizes and the large ones stored as raw samples.
+fn choose_jpeg_quality(
     candidate: &ImageCandidate,
     opts: &OptimizationOptions,
-    dimensions: (u32, u32),
-) -> Option<OutputEncoding> {
-    if let Some(quality) = opts.jpeg_quality {
-        return Some(OutputEncoding::Jpeg(quality.clamp(1, 100)));
-    }
-
-    if opts.target_dpi.is_some() {
-        if dimensions != (candidate.width, candidate.height) || should_auto_jpeg_raw(candidate) {
-            return Some(OutputEncoding::Jpeg(AUTOMATIC_LOSSY_QUALITY));
-        }
-        return None;
-    }
-
-    if dimensions != (candidate.width, candidate.height) {
-        return Some(OutputEncoding::Raw);
-    }
-
-    None
+    is_resized: bool,
+) -> Option<u8> {
+    let is_automatic = opts.target_dpi.is_some() && (is_resized || should_auto_jpeg_raw(candidate));
+    opts.jpeg_quality
+        .or(is_automatic.then_some(AUTOMATIC_LOSSY_QUALITY))
 }
 
 fn should_auto_jpeg_raw(candidate: &ImageCandidate) -> bool {
@@ -154,7 +121,7 @@ pub fn usages_for<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{ImageCandidate, OptimizationOptions, OutputEncoding, choose_output_encoding};
+    use super::{ImageCandidate, OptimizationOptions, choose_jpeg_quality};
     use crate::shared::pdf::optimization::candidate::{SourceEncoding, SupportedColorSpace};
 
     fn candidate() -> ImageCandidate {
@@ -172,30 +139,30 @@ mod tests {
     #[test]
     fn automatic_reencoding_uses_shared_quality_92() {
         assert_eq!(
-            choose_output_encoding(
+            choose_jpeg_quality(
                 &candidate(),
                 &OptimizationOptions {
                     jpeg_quality: None,
                     target_dpi: Some(170),
                 },
-                (1_000, 500),
+                true,
             ),
-            Some(OutputEncoding::Jpeg(92))
+            Some(92)
         );
     }
 
     #[test]
     fn manual_quality_remains_an_explicit_override() {
         assert_eq!(
-            choose_output_encoding(
+            choose_jpeg_quality(
                 &candidate(),
                 &OptimizationOptions {
                     jpeg_quality: Some(85),
                     target_dpi: Some(170),
                 },
-                (1_000, 500),
+                true,
             ),
-            Some(OutputEncoding::Jpeg(85))
+            Some(85)
         );
     }
 }

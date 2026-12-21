@@ -286,7 +286,7 @@ For embedded PDF images, Fyler does not re-encode blindly.
 It can:
 
 - resize
-- change output encoding
+- change the encoding to JPEG
 - keep the original stream if the rewritten result is not meaningfully smaller
 
 This last rule is important. Compression work that does not materially reduce
@@ -310,11 +310,11 @@ Batch compression allocates collision-safe output names before starting work and
 two sources concurrently. Every source produces an independent `compressed`, `already optimized`,
 `skipped`, or `failed` result.
 
-A source larger than 256 MiB, or 64 MiB for WebP, is not read and fails as too large. The limits
-are `MAX_PDF_SOURCE_BYTES` in `src-tauri/src/modules/batch_compression/application/pdf/mod.rs`, and
-`MAX_IMAGE_SOURCE_BYTES` and `MAX_WEBP_SOURCE_BYTES` in `application/run/processing.rs` of the same
-module. For PDFs the limit belongs to batch compression alone: Create-a-PDF and front/back set no
-PDF size limit.
+A source larger than 256 MiB, or 64 MiB for WebP, is not read and fails as too large. The limits of
+images are in `src-tauri/src/shared/raster_compression/source/limits.rs` and hold for every
+workflow. The one of PDFs is `MAX_PDF_SOURCE_BYTES` in
+`src-tauri/src/modules/batch_compression/application/pdf/mod.rs` and belongs to batch compression
+alone: Create-a-PDF and front/back set no PDF size limit.
 
 For PDFs, the standalone optimizer applies the selected image-optimization policy, removes
 unreferenced objects, renumbers the remaining object graph, and compresses eligible unfiltered

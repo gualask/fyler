@@ -22,15 +22,7 @@ pub(super) fn prepare_pdf_image(
     } else {
         img.into_rgb8()
     };
-    let raster = Raster::from_rgb_image(rgb);
-    let resize_to = resize_to.filter(|&(width, height)| {
-        width > 0
-            && height > 0
-            && width <= raster.width()
-            && height <= raster.height()
-            && (width != raster.width() || height != raster.height())
-    });
-    let raster = raster.resize(resize_to)?;
+    let raster = Raster::from_rgb_image(rgb).resize(resize_to)?;
 
     Ok(EmbeddedImageXObject {
         width_px: raster.width(),

@@ -34,8 +34,12 @@ impl QuarterTurn {
         }
     }
 
-    pub const fn swaps_dimensions(self) -> bool {
-        matches!(self, Self::Clockwise90 | Self::Clockwise270)
+    /// The size a picture has once turned, or had before: the same sides swap both ways.
+    pub const fn rotated_dimensions(self, width: u32, height: u32) -> (u32, u32) {
+        match self {
+            Self::Identity | Self::HalfTurn => (width, height),
+            Self::Clockwise90 | Self::Clockwise270 => (height, width),
+        }
     }
 
     /// Turns the pixels of an image by this rotation.
@@ -110,7 +114,8 @@ mod tests {
     fn each_step_is_ninety_degrees_and_odd_steps_swap_the_sides() {
         for (value, turn) in TURNS {
             assert_eq!(turn.degrees(), i32::from(value) * 90);
-            assert_eq!(turn.swaps_dimensions(), value % 2 == 1);
+            let turned = if value % 2 == 1 { (2, 3) } else { (3, 2) };
+            assert_eq!(turn.rotated_dimensions(3, 2), turned);
         }
     }
 

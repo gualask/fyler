@@ -51,9 +51,7 @@ pub(crate) fn resolve_standalone_profile(
     };
 
     Some(ResolvedStandaloneProfile {
-        jpeg_quality: jpeg_quality
-            .unwrap_or(AUTOMATIC_LOSSY_QUALITY)
-            .clamp(1, 100),
+        jpeg_quality: jpeg_quality.unwrap_or(AUTOMATIC_LOSSY_QUALITY),
         scale_percent,
         floor,
         cap,

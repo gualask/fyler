@@ -1,17 +1,10 @@
 use anyhow::{Context, Result};
-use lopdf::{Dictionary, Document as PdfDoc, Object, ObjectId, Stream};
+use lopdf::{Dictionary, Document as PdfDoc, Object, ObjectId};
 
 use super::image_page::prepare_positioned_image;
+use super::page_content::{PdfRect, add_page, draw_image};
 use super::{DocumentProfiles, ImageEmbeddingOptions, QuarterTurn};
 use crate::shared::raster_compression::prepare_ahead;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PdfRect {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
 
 pub struct PositionedImage<'a> {
     pub path: &'a str,
@@ -21,49 +14,15 @@ pub struct PositionedImage<'a> {
     pub options: &'a ImageEmbeddingOptions,
 }
 
-fn image_matrix(rect: PdfRect, rotation: QuarterTurn) -> (f64, f64, f64, f64, f64, f64) {
-    match rotation {
-        QuarterTurn::Identity => (rect.width, 0.0, 0.0, rect.height, rect.x, rect.y),
-        QuarterTurn::Clockwise90 => (
-            0.0,
-            -rect.height,
-            rect.width,
-            0.0,
-            rect.x,
-            rect.y + rect.height,
-        ),
-        QuarterTurn::HalfTurn => (
-            -rect.width,
-            0.0,
-            0.0,
-            -rect.height,
-            rect.x + rect.width,
-            rect.y + rect.height,
-        ),
-        QuarterTurn::Clockwise270 => (
-            0.0,
-            rect.height,
-            -rect.width,
-            0.0,
-            rect.x + rect.width,
-            rect.y,
-        ),
-    }
-}
-
 fn image_content(name: &str, image: &PositionedImage<'_>, rotation: QuarterTurn) -> String {
-    let (a, b, c, d, e, f) = image_matrix(image.draw_rect, rotation);
-    let mut content = String::from("q ");
-    if let Some(clip) = image.clip_rect {
-        content.push_str(&format!(
+    let clip = image.clip_rect.map_or_else(String::new, |clip| {
+        format!(
             "{:.4} {:.4} {:.4} {:.4} re W n ",
             clip.x, clip.y, clip.width, clip.height
-        ));
-    }
-    content.push_str(&format!(
-        "{a:.4} {b:.4} {c:.4} {d:.4} {e:.4} {f:.4} cm /{name} Do Q\n"
-    ));
-    content
+        )
+    });
+    let image = draw_image(name, image.draw_rect, rotation);
+    format!("q {clip}{image} Q\n")
 }
 
 /// Appends one page containing independently positioned image XObjects.
@@ -109,29 +68,13 @@ pub fn append_positioned_images_as_page(
         content.push_str(&image_content(&name, image, applied_rotation));
     }
 
-    let content_id = doc.add_object(Stream::new(Dictionary::new(), content.into_bytes()));
-    let mut resources = Dictionary::new();
-    resources.set("XObject", Object::Dictionary(xobjects));
-
-    let mut page = Dictionary::new();
-    page.set("Type", Object::Name(b"Page".to_vec()));
-    page.set(
-        "MediaBox",
-        Object::Array(vec![
-            Object::Real(0.0),
-            Object::Real(0.0),
-            Object::Real(page_width),
-            Object::Real(page_height),
-        ]),
-    );
-    page.set("Resources", Object::Dictionary(resources));
-    page.set("Contents", Object::Reference(content_id));
-    Ok(doc.add_object(Object::Dictionary(page)))
+    let media_box = [0.0, 0.0, page_width, page_height].map(Object::Real);
+    Ok(add_page(doc, media_box, xobjects, content))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{PdfRect, image_matrix, prepare_positioned_image};
+    use super::prepare_positioned_image;
     use crate::shared::pdf::image_embedding::{ImageEmbeddingOptions, QuarterTurn};
 
     fn jpeg_with_orientation(width: u32, height: u32, orientation: u16) -> anyhow::Result<Vec<u8>> {
@@ -155,20 +98,6 @@ mod tests {
         oriented.extend_from_slice(&app1);
         oriented.extend_from_slice(&jpeg.split_off(2));
         Ok(oriented)
-    }
-
-    #[test]
-    fn clockwise_rotation_anchors_inside_the_draw_rectangle() {
-        let matrix = image_matrix(
-            PdfRect {
-                x: 10.0,
-                y: 20.0,
-                width: 100.0,
-                height: 50.0,
-            },
-            QuarterTurn::Clockwise90,
-        );
-        assert_eq!(matrix, (0.0, -50.0, 100.0, 0.0, 10.0, 70.0));
     }
 
     #[test]

@@ -13,21 +13,18 @@ use crate::modules::batch_compression::application::{
     BatchFailureReason, BatchFileResult, BatchFileStatus, BatchFileSystem, BatchSkipReason,
     PixelDimensions, SourceReadError,
 };
+use crate::shared::raster_compression::max_source_image_bytes;
 
 use super::planning::{SourceKind, WorkPlan};
-
-/// The largest image a run reads; a WebP has its own, lower limit.
-const MAX_IMAGE_SOURCE_BYTES: u64 = 256 * 1024 * 1024;
-const MAX_WEBP_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// How much of a source a run reads before failing it as too large.
 fn max_source_bytes(kind: SourceKind) -> u64 {
     match kind {
         SourceKind::Pdf => MAX_PDF_SOURCE_BYTES,
-        SourceKind::Image {
-            source_format: RasterFileFormat::WebP,
-        } => MAX_WEBP_SOURCE_BYTES,
-        SourceKind::Image { .. } | SourceKind::Unsupported => MAX_IMAGE_SOURCE_BYTES,
+        SourceKind::Image { source_format } => {
+            max_source_image_bytes(Some(source_format.decoder()))
+        }
+        SourceKind::Unsupported => max_source_image_bytes(None),
     }
 }
 

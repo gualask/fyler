@@ -15,7 +15,7 @@ use crate::shared::pdf::image_embedding::{
     ImageEmbeddingOptions, ImageFit as CapabilityImageFit, ImagePage, QuarterTurn,
     prepare_image_page,
 };
-use crate::shared::raster_compression::prepare_ahead;
+use crate::shared::raster_compression::{prepare_ahead, resolve_page_profile};
 
 fn image_fit_for_capability(image_fit: ImageFit) -> CapabilityImageFit {
     match image_fit {
@@ -26,15 +26,7 @@ fn image_fit_for_capability(image_fit: ImageFit) -> CapabilityImageFit {
 }
 
 fn image_embedding_options(options: &OptimizeOptions) -> ImageEmbeddingOptions {
-    let profile = crate::shared::raster_compression::resolve_page_profile(
-        options.preset,
-        options.jpeg_quality,
-    );
-    ImageEmbeddingOptions {
-        preset: profile.preset,
-        jpeg_quality: profile.jpeg_quality,
-        target_dpi: profile.target_dpi,
-    }
+    resolve_page_profile(options.preset, options.jpeg_quality).into()
 }
 
 fn quarter_turns_for_pdf_page(edits: Option<&FileEdits>, page_num: u32) -> QuarterTurn {
@@ -176,14 +168,15 @@ fn compose_pages<S: ProgressSink + ?Sized>(
                     *page_num,
                     req.edits.get(file_id),
                 )?;
-
-                // Evict per-source cached PDFs once we've appended their last referenced page.
-                // This keeps memory usage bounded even if users export very large compositions.
-                if is_last_reference_to_source(&last_use_index_by_file_id, file_id, index) {
-                    pdf_cache.remove(file_id);
-                }
             }
         };
+
+        // Evict per-source cached PDFs once we've appended their last referenced page.
+        // This keeps memory usage bounded even if users export very large compositions.
+        let file_id = export_item_file_id(page);
+        if is_last_reference_to_source(&last_use_index_by_file_id, file_id, index) {
+            pdf_cache.remove(file_id);
+        }
 
         emit_merge_progress_if_advanced(sink, index + 1, req.pages.len(), &mut last_merge_progress);
     }

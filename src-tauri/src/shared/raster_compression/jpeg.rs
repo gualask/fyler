@@ -38,6 +38,7 @@ pub(crate) fn encode_jpeg_file(
     encode(rgb, (width, height), ColorType::Rgb, quality, profile)
 }
 
+/// The one encoder behind every JPEG. A quality outside its range is brought to the nearest end.
 fn encode(
     samples: &[u8],
     (width, height): (u32, u32),
@@ -46,7 +47,7 @@ fn encode(
     profile: Option<&ColorProfile>,
 ) -> Result<Vec<u8>> {
     let mut encoded = Vec::with_capacity((width as usize * height as usize) / 2);
-    let mut encoder = Encoder::new(&mut encoded, quality);
+    let mut encoder = Encoder::new(&mut encoded, quality.clamp(1, 100));
     if let Some(profile) = profile {
         encoder.add_icc_profile(profile.icc())?;
     }
@@ -64,6 +65,17 @@ mod tests {
         let decoded = image::load_from_memory(&encoded)?;
 
         assert_eq!((decoded.width(), decoded.height()), (4, 3));
+        Ok(())
+    }
+
+    #[test]
+    fn a_quality_outside_the_range_is_the_nearest_one_inside() -> anyhow::Result<()> {
+        let samples: Vec<u8> = (0..16 * 16 * 3).map(|index| (index * 7) as u8).collect();
+        let encoded = |quality| encode_jpeg(&samples, 16, 16, JpegColor::Rgb, quality);
+
+        assert_eq!(encoded(0)?, encoded(1)?);
+        assert_eq!(encoded(255)?, encoded(100)?);
+        assert_ne!(encoded(1)?, encoded(100)?);
         Ok(())
     }
 }

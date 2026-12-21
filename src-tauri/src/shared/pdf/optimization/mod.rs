@@ -15,11 +15,22 @@ mod runner;
 
 use lopdf::Document as PdfDoc;
 
+use crate::shared::raster_compression::ResolvedPageProfile;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Optional image optimization settings supplied by an owning workflow.
 pub struct OptimizationOptions {
     pub jpeg_quality: Option<u8>,
     pub target_dpi: Option<u16>,
+}
+
+impl From<ResolvedPageProfile> for OptimizationOptions {
+    fn from(profile: ResolvedPageProfile) -> Self {
+        Self {
+            jpeg_quality: profile.jpeg_quality,
+            target_dpi: profile.target_dpi,
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

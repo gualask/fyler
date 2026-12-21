@@ -1,6 +1,7 @@
 use crate::modules::sources::{DocKind, SourceLookup};
 use crate::shared::error::{UserFacingError, UserFacingErrorCode};
-use crate::shared::pdf::image_embedding::{QuarterTurn, source_image_dimensions};
+use crate::shared::pdf::image_embedding::QuarterTurn;
+use crate::shared::raster_compression::source_image_dimensions;
 
 use super::contracts::{
     CompositionLayout, CompositionPreviewLayout, CompositionRegions, PreviewLayoutRequest,
@@ -88,11 +89,8 @@ fn invalid_source_kind_error(file_id: &str) -> anyhow::Error {
 }
 
 fn draw_rect(region: Rect, width_px: u32, height_px: u32, rotation: QuarterTurn) -> (Rect, f64) {
-    let (visible_width, visible_height) = if rotation.swaps_dimensions() {
-        (f64::from(height_px), f64::from(width_px))
-    } else {
-        (f64::from(width_px), f64::from(height_px))
-    };
+    let (visible_width, visible_height) = rotation.rotated_dimensions(width_px, height_px);
+    let (visible_width, visible_height) = (f64::from(visible_width), f64::from(visible_height));
     let scale = (region.width_pt / visible_width).min(region.height_pt / visible_height);
     let width_pt = visible_width * scale;
     let height_pt = visible_height * scale;

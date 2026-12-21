@@ -29,7 +29,6 @@ pub(crate) fn resolve_page_profile(
     preset: CompressionPreset,
     jpeg_quality: Option<u8>,
 ) -> ResolvedPageProfile {
-    let jpeg_quality = jpeg_quality.map(|quality| quality.clamp(1, 100));
     let (jpeg_quality, target_dpi) = match preset {
         CompressionPreset::Original => (None, None),
         CompressionPreset::Light => (jpeg_quality, Some(220)),
@@ -71,16 +70,6 @@ mod tests {
         ] {
             assert_eq!(resolve_page_profile(preset, None).jpeg_quality, None);
         }
-    }
-
-    #[test]
-    fn a_quality_asked_with_a_preset_stays_within_the_jpeg_range() {
-        let preset = CompressionPreset::Light;
-        assert_eq!(resolve_page_profile(preset, Some(0)).jpeg_quality, Some(1));
-        assert_eq!(
-            resolve_page_profile(preset, Some(255)).jpeg_quality,
-            Some(100)
-        );
     }
 
     #[test]

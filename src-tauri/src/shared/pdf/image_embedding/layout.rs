@@ -1,8 +1,7 @@
 use anyhow::Result;
 
-use super::{ImageFit, QuarterTurn, source_image_dimensions};
-
-use super::rotate::rotated_dimensions;
+use super::{ImageFit, QuarterTurn};
+use crate::shared::raster_compression::source_image_dimensions;
 
 const A4_W: f64 = 595.0;
 const A4_H: f64 = 842.0;
@@ -92,7 +91,7 @@ pub fn image_export_preview_layout(
 ) -> Result<ImageExportPreviewLayout> {
     let (width_px, height_px) = source_image_dimensions(path)?;
     let (rotated_width_px, rotated_height_px) =
-        rotated_dimensions(width_px, height_px, quarter_turns);
+        quarter_turns.rotated_dimensions(width_px, height_px);
     Ok(compute_image_export_layout(
         rotated_width_px,
         rotated_height_px,

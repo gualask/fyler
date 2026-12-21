@@ -7,11 +7,12 @@ use image::{DynamicImage, ImageFormat};
 use serde::{Deserialize, Serialize};
 
 use crate::shared::raster_compression::{
-    AUTOMATIC_LOSSY_QUALITY, ColorProfile, CompressionPreset, Raster, encode_bmp, encode_jpeg_file,
-    encode_png, encode_webp, flatten_to_rgb, should_keep_original, with_source_image_bytes,
+    AUTOMATIC_LOSSY_QUALITY, ColorProfile, CompressionPreset, Raster, SourceImageDescriptor,
+    encode_bmp, encode_jpeg_file, encode_png, encode_webp, flatten_to_rgb, should_keep_original,
+    with_source_image_bytes,
 };
 
-use profile::resolve_standalone_profile;
+use profile::{ResolvedStandaloneProfile, resolve_standalone_profile};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,6 +74,10 @@ impl RasterFileFormat {
         }
     }
 
+    pub(crate) fn decoder(self) -> ImageFormat {
+        self.names().decoder
+    }
+
     pub(crate) fn extension(self) -> &'static str {
         self.names().extension
     }
@@ -100,7 +105,7 @@ impl RasterFileFormat {
     fn from_decoder(decoder: ImageFormat) -> Option<Self> {
         Self::ALL
             .into_iter()
-            .find(|format| format.names().decoder == decoder)
+            .find(|format| format.decoder() == decoder)
     }
 
     /// The format a file really holds, read from its leading bytes rather than its name.
@@ -159,55 +164,65 @@ fn compress(request: StandaloneImageRequest<'_>) -> Result<StandaloneImageResult
         });
     };
 
-    if source_format == RasterFileFormat::WebP {
-        let info = webpx::ImageInfo::from_webp(request.source_bytes)
-            .map_err(|error| anyhow::anyhow!("failed to inspect WebP: {error}"))?;
-        if info.has_animation {
-            return Ok(StandaloneImageResult::Unsupported {
-                reason: UnsupportedImageReason::AnimatedWebP,
-            });
-        }
+    if source_format == RasterFileFormat::WebP && is_animated_webp(request.source_bytes)? {
+        return Ok(StandaloneImageResult::Unsupported {
+            reason: UnsupportedImageReason::AnimatedWebP,
+        });
     }
 
-    let output_format = output_format(source_format, request.output_mode);
     with_source_image_bytes(
         request.source_bytes,
         image_format,
         |width, height| Some(profile.target_dimensions(width, height)),
-        |image, descriptor| {
-            let original_dimensions = (descriptor.width, descriptor.height);
-            let output_dimensions = profile.target_dimensions(descriptor.width, descriptor.height);
-            let raster = prepare_raster(image, output_format, request.jpeg_background)
-                .resize(Some(output_dimensions))?;
-            let candidate = encode_output(
-                &raster,
-                output_format,
-                profile.jpeg_quality,
-                descriptor.color_profile.as_ref(),
-            )?;
-
-            let preserves_source_format = output_format == source_format;
-            if preserves_source_format
-                && should_keep_original(request.source_bytes.len(), candidate.len())
-            {
-                return Ok(StandaloneImageResult::AlreadyOptimized(
-                    StandaloneImageOutput {
-                        bytes: request.source_bytes.to_vec(),
-                        format: source_format,
-                        original_dimensions,
-                        output_dimensions: original_dimensions,
-                    },
-                ));
-            }
-
-            Ok(StandaloneImageResult::Compressed(StandaloneImageOutput {
-                bytes: candidate,
-                format: output_format,
-                original_dimensions,
-                output_dimensions,
-            }))
-        },
+        |image, descriptor| compress_decoded(&request, profile, source_format, image, &descriptor),
     )
+}
+
+/// Encodes a decoded source, unless the bytes it came from are already as good.
+fn compress_decoded(
+    request: &StandaloneImageRequest<'_>,
+    profile: ResolvedStandaloneProfile,
+    source_format: RasterFileFormat,
+    image: DynamicImage,
+    source: &SourceImageDescriptor,
+) -> Result<StandaloneImageResult> {
+    let output_format = output_format(source_format, request.output_mode);
+    let original_dimensions = (source.width, source.height);
+    let output_dimensions = profile.target_dimensions(source.width, source.height);
+    let raster = prepare_raster(image, output_format, request.jpeg_background)
+        .resize(Some(output_dimensions))?;
+    let bytes = encode_output(
+        &raster,
+        output_format,
+        profile.jpeg_quality,
+        source.color_profile.as_ref(),
+    )?;
+
+    if output_format == source_format
+        && should_keep_original(request.source_bytes.len(), bytes.len())
+    {
+        return Ok(StandaloneImageResult::AlreadyOptimized(
+            StandaloneImageOutput {
+                bytes: request.source_bytes.to_vec(),
+                format: source_format,
+                original_dimensions,
+                output_dimensions: original_dimensions,
+            },
+        ));
+    }
+
+    Ok(StandaloneImageResult::Compressed(StandaloneImageOutput {
+        bytes,
+        format: output_format,
+        original_dimensions,
+        output_dimensions,
+    }))
+}
+
+fn is_animated_webp(bytes: &[u8]) -> Result<bool> {
+    let info = webpx::ImageInfo::from_webp(bytes)
+        .map_err(|error| anyhow::anyhow!("failed to inspect WebP: {error}"))?;
+    Ok(info.has_animation)
 }
 
 fn detect_supported_format(bytes: &[u8]) -> Result<Option<(ImageFormat, RasterFileFormat)>> {

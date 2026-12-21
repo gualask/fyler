@@ -6,7 +6,7 @@ use crate::shared::raster_compression::{
     with_source_image,
 };
 
-use crate::shared::pdf::image_embedding::{QuarterTurn, rotated_dimensions};
+use crate::shared::pdf::image_embedding::QuarterTurn;
 
 use super::contracts::{CompositionPreviewLayout, ImageOptimizationOptions, Rect};
 
@@ -74,7 +74,7 @@ fn draw_image(image: &PlacedImage<'_>) -> anyhow::Result<RgbImage> {
     let (width, height) = image.size;
     with_source_image(
         image.path,
-        |_, _| Some(rotated_dimensions(width, height, image.rotation)),
+        |_, _| Some(image.rotation.rotated_dimensions(width, height)),
         |source, descriptor| {
             let source = flatten_to_white_rgb(image.rotation.rotate_image(source));
             let drawn = Raster::from_rgb_image(source).scale(image.size)?;

@@ -194,18 +194,10 @@ impl SourceRegistry {
 
     pub(in crate::modules::sources) fn remove_many(&self, file_ids: &[String]) {
         let mut state = self.write_state();
-        let mut generated_paths = Vec::new();
-        for file_id in file_ids {
-            if let Some(registered) = state.sources_by_id.remove(file_id) {
-                if state.id_by_original_path.get(&registered.original_path) == Some(file_id) {
-                    state.id_by_original_path.remove(&registered.original_path);
-                }
-                if state.generated_source_ids.remove(file_id) {
-                    generated_paths.push(registered.original_path);
-                }
-            }
-            state.image_previews_by_id.remove(file_id);
-        }
+        let generated_paths: Vec<_> = file_ids
+            .iter()
+            .filter_map(|file_id| state.remove_source(file_id))
+            .collect();
         drop(state);
         for path in generated_paths {
             let _ = std::fs::remove_file(path);

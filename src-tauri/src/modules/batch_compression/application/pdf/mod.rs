@@ -70,17 +70,12 @@ fn compress(request: StandalonePdfRequest<'_>) -> Result<StandalonePdfResult> {
     }
 
     let profile = resolve_page_profile(request.preset, request.jpeg_quality);
-    let Some(target_dpi) = profile.target_dpi else {
-        anyhow::bail!("Original is not a standalone batch compression preset");
-    };
-    let (candidate, optimization) = build_candidate(
-        document,
-        &OptimizationOptions {
-            jpeg_quality: profile.jpeg_quality,
-            target_dpi: Some(target_dpi),
-        },
-        request.source_bytes.len(),
-    )?;
+    anyhow::ensure!(
+        profile.target_dpi.is_some(),
+        "Original is not a standalone batch compression preset"
+    );
+    let (candidate, optimization) =
+        build_candidate(document, &profile.into(), request.source_bytes.len())?;
 
     if should_keep_original(request.source_bytes.len(), candidate.len()) {
         return Ok(already_optimized(

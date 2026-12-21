@@ -22,7 +22,7 @@ pub(super) use gate::{DecodeEntry, MAX_CONCURRENT_DECODES, enter_image_decode};
 use generic::load_generic_source_image;
 use jpeg::load_jpeg_source_image;
 pub(super) use limits::{MAX_IMAGE_DIMENSION, validate_image_dimensions};
-pub(crate) use limits::{MAX_RASTER_DECODE_BYTES, validate_raster_layout};
+pub(crate) use limits::{MAX_RASTER_DECODE_BYTES, max_source_image_bytes, validate_raster_layout};
 use limits::{
     image_decode_limits, read_source_file, validate_source_byte_size, validate_source_file_size,
 };

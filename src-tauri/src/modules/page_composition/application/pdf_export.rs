@@ -2,19 +2,12 @@ use crate::shared::pdf::composition::PdfComposer;
 use crate::shared::pdf::image_embedding::{
     ImageEmbeddingOptions, PdfRect, PositionedImage, QuarterTurn,
 };
+use crate::shared::raster_compression::resolve_page_profile;
 
 use super::contracts::{CompositionPreviewLayout, ImageOptimizationOptions};
 
 fn resolve_embedding_options(options: ImageOptimizationOptions) -> ImageEmbeddingOptions {
-    let profile = crate::shared::raster_compression::resolve_page_profile(
-        options.preset,
-        options.jpeg_quality,
-    );
-    ImageEmbeddingOptions {
-        preset: profile.preset,
-        jpeg_quality: profile.jpeg_quality,
-        target_dpi: profile.target_dpi,
-    }
+    resolve_page_profile(options.preset, options.jpeg_quality).into()
 }
 
 pub(super) fn compose_pdf(

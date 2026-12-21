@@ -6,11 +6,9 @@ use rayon::prelude::*;
 use super::analysis::{ImageUsage, analyze_image_usages};
 use super::candidate::{CandidateSkipReason, ImageCandidate, SoftMask, discover_candidate};
 use super::masks::find_mask_images;
-use super::plan::{
-    OptimizationPlan, build_passthrough_plan, build_plan, should_keep_original, usages_for,
-};
+use super::plan::{OptimizationPlan, build_plan, should_keep_original, usages_for};
 use super::raster::{decode_masked_raster, decode_raster};
-use super::rewrite::rewrite_stream;
+use super::rewrite::rewrite_as_jpeg;
 use super::{OptimizationOptions, OptimizationSummary};
 
 const MAX_BATCH_TASKS: usize = 64;
@@ -35,7 +33,6 @@ fn classify_object(
 
 #[derive(Clone)]
 struct CandidateTask {
-    object_id: ObjectId,
     candidate: ImageCandidate,
     plan: OptimizationPlan,
     stream: Stream,
@@ -95,16 +92,13 @@ impl CandidateTaskBatch {
 
 fn build_task(
     doc: &PdfDoc,
-    object_id: ObjectId,
     obj: &Object,
     candidate: &ImageCandidate,
     usages: &HashMap<ObjectId, Vec<ImageUsage>>,
     opts: &OptimizationOptions,
 ) -> anyhow::Result<Option<CandidateTask>> {
     let usage_slice = usages_for(usages, candidate);
-    let plan = build_plan(candidate, usage_slice, opts)
-        .or_else(|| build_passthrough_plan(candidate, opts));
-    let Some(plan) = plan else {
+    let Some(plan) = build_plan(candidate, usage_slice, opts) else {
         return Ok(None);
     };
 
@@ -114,7 +108,6 @@ fn build_task(
         .map(|mask| anyhow::Ok((doc.get_object(mask.object_id)?.as_stream()?.clone(), mask)))
         .transpose()?;
     Ok(Some(CandidateTask {
-        object_id,
         candidate: *candidate,
         plan,
         stream,
@@ -131,14 +124,13 @@ fn process_task(task: CandidateTask) -> anyhow::Result<Option<(ObjectId, Stream)
     };
     let raster = raster.resize(task.plan.resize_to)?;
     let mut stream = task.stream;
-    let rewritten_size = rewrite_stream(&mut stream, raster, task.plan.output_encoding)?;
+    rewrite_as_jpeg(&mut stream, raster, task.plan.jpeg_quality)?;
 
-    let kept_original = should_keep_original(task.candidate.original_size, rewritten_size);
-    if kept_original {
+    if should_keep_original(task.candidate.original_size, stream.content.len()) {
         return Ok(None);
     }
 
-    Ok(Some((task.object_id, stream)))
+    Ok(Some((task.candidate.object_id, stream)))
 }
 
 fn apply_result(
@@ -221,7 +213,7 @@ impl<'a> OptimizationRun<'a> {
         }
     }
 
-    fn collect_candidate_work(&mut self, object_id: ObjectId, decision: CandidateDecision) {
+    fn collect_candidate_work(&mut self, decision: CandidateDecision) {
         match decision {
             CandidateDecision::Skip(CandidateSkipReason::Unsupported) => {
                 self.summary.skipped_unsupported += 1;
@@ -230,14 +222,14 @@ impl<'a> OptimizationRun<'a> {
                 self.summary.skipped_risky += 1;
             }
             CandidateDecision::Optimize(candidate) => {
-                self.queue_candidate_task(object_id, candidate);
+                self.queue_candidate_task(candidate);
             }
         }
     }
 
-    fn queue_candidate_task(&mut self, object_id: ObjectId, candidate: ImageCandidate) {
-        let task = match self.doc.objects.get(&object_id) {
-            Some(obj) => build_task(self.doc, object_id, obj, &candidate, self.usages, self.opts),
+    fn queue_candidate_task(&mut self, candidate: ImageCandidate) {
+        let task = match self.doc.objects.get(&candidate.object_id) {
+            Some(obj) => build_task(self.doc, obj, &candidate, self.usages, self.opts),
             None => {
                 self.summary.failed_non_fatal += 1;
                 return;
@@ -268,7 +260,7 @@ impl<'a> OptimizationRun<'a> {
         };
 
         self.summary.scanned += 1;
-        self.collect_candidate_work(object_id, decision);
+        self.collect_candidate_work(decision);
     }
 
     fn finish(mut self) -> OptimizationSummary {

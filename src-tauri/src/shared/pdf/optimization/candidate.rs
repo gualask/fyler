@@ -1,5 +1,6 @@
 use lopdf::{Document as PdfDoc, Object, ObjectId, Stream};
 
+use crate::shared::pdf::image_xobject::{is_image, is_imported_image};
 use crate::shared::raster_compression::{RasterColor, validate_raster_layout};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,17 +204,11 @@ pub fn discover_candidate(
     skip_fyler_imported: bool,
 ) -> Option<Result<ImageCandidate, CandidateSkipReason>> {
     let stream = obj.as_stream().ok()?;
-    if stream
-        .dict
-        .get(b"Subtype")
-        .ok()
-        .and_then(|value| value.as_name().ok())
-        != Some(b"Image".as_ref())
-    {
+    if !is_image(stream) {
         return None;
     }
 
-    if skip_fyler_imported && stream.dict.get(b"FylerImportedImage").is_ok() {
+    if skip_fyler_imported && is_imported_image(stream) {
         return Some(Err(CandidateSkipReason::Unsupported));
     }
 

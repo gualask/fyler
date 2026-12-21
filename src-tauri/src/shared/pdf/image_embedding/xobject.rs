@@ -1,6 +1,7 @@
 use lopdf::{Document as PdfDoc, Object, ObjectId, Stream, dictionary};
 
 use super::document_profiles::DocumentProfiles;
+use crate::shared::pdf::image_xobject::IMPORTED_IMAGE_KEY;
 use crate::shared::raster_compression::{ColorProfile, PngRows, RasterColor};
 
 /// The color spaces an embedded image can have.
@@ -97,8 +98,7 @@ impl EmbeddedImageXObject {
         let mut dictionary = dictionary! {
             "Type" => "XObject",
             "Subtype" => "Image",
-            // Marker used by the PDF optimizer to skip re-processing imported image pages.
-            "FylerImportedImage" => Object::Boolean(true),
+            IMPORTED_IMAGE_KEY => Object::Boolean(true),
             "Width" => i64::from(self.width_px),
             "Height" => i64::from(self.height_px),
             "ColorSpace" => self.color_space.name(),

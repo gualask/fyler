@@ -2,14 +2,14 @@
 
 use super::{EmbeddedImageXObject, ImageExportPreviewLayout, resize_to_target_dpi};
 use crate::shared::pdf::image_embedding::{
-    ImageEmbeddingOptions, ImageFit, QuarterTurn, SourceImageFormat,
+    ImageEmbeddingOptions, ImageFit, QuarterTurn,
     layout::compute_image_export_layout,
     policy::stays_lossless,
-    rotate::rotated_dimensions,
-    source_image_format,
     xobject::{ImageColorSpace, ImageData},
 };
-use crate::shared::raster_compression::{ColorProfile, JpegSource, PngRows};
+use crate::shared::raster_compression::{
+    ColorProfile, JpegSource, PngRows, SourceImageFormat, source_image_format,
+};
 
 /// Reads a source as the image of a page, when the page can hold its data as the file does.
 ///
@@ -58,8 +58,7 @@ pub(super) fn try_prepare_positioned_original(
     draw_height_pt: f64,
 ) -> Option<(EmbeddedImageXObject, QuarterTurn)> {
     let xobject = read_original(path, optimize).filter(|xobject| {
-        let (width, height) =
-            rotated_dimensions(xobject.width_px, xobject.height_px, quarter_turns);
+        let (width, height) = quarter_turns.rotated_dimensions(xobject.width_px, xobject.height_px);
         resize_to_target_dpi(width, height, optimize, draw_width_pt, draw_height_pt).is_none()
     })?;
     Some((xobject, quarter_turns))
@@ -72,7 +71,7 @@ pub(super) fn try_prepare_original_page(
     optimize: &ImageEmbeddingOptions,
 ) -> Option<(ImageExportPreviewLayout, EmbeddedImageXObject)> {
     let xobject = read_original(path, optimize)?;
-    let (width, height) = rotated_dimensions(xobject.width_px, xobject.height_px, quarter_turns);
+    let (width, height) = quarter_turns.rotated_dimensions(xobject.width_px, xobject.height_px);
     let layout = compute_image_export_layout(width, height, image_fit);
     resize_to_target_dpi(
         width,

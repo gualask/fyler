@@ -35,4 +35,19 @@ impl RegistryState {
         self.paths_in_progress.remove(&registered.original_path);
         self.sources_by_id.insert(file_id, registered);
     }
+
+    /// Forgets a source, and returns the path of its file when the registry has to delete it.
+    pub(super) fn remove_source(&mut self, file_id: &str) -> Option<String> {
+        self.image_previews_by_id.remove(file_id);
+        let path = self.sources_by_id.remove(file_id)?.original_path;
+        // Another source may have taken the path since.
+        if self
+            .id_by_original_path
+            .get(&path)
+            .is_some_and(|id| id == file_id)
+        {
+            self.id_by_original_path.remove(&path);
+        }
+        self.generated_source_ids.remove(file_id).then_some(path)
+    }
 }

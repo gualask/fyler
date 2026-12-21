@@ -3,6 +3,8 @@ use std::hash::{Hash, Hasher};
 
 use lopdf::{Dictionary, Document as PdfDoc, Object, ObjectId, Stream};
 
+use crate::shared::pdf::image_xobject::is_image;
+
 const MIN_IMAGE_STREAM_BYTES: usize = 64 * 1024;
 
 fn contains_indirect_reference(object: &Object) -> bool {
@@ -25,12 +27,7 @@ fn dictionary_contains_indirect_reference(dictionary: &Dictionary) -> bool {
 
 fn is_eligible_image(stream: &Stream) -> bool {
     stream.content.len() >= MIN_IMAGE_STREAM_BYTES
-        && stream
-            .dict
-            .get(b"Subtype")
-            .ok()
-            .and_then(|value| value.as_name().ok())
-            == Some(b"Image".as_slice())
+        && is_image(stream)
         && !stream.dict.has(b"Mask")
         && !stream.dict.has(b"SMask")
         && !stream.dict.has(b"ImageMask")

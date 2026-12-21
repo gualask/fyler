@@ -1,80 +1,38 @@
 use anyhow::Result;
-use lopdf::{Dictionary, Document as PdfDoc, Object, ObjectId, Stream};
+use lopdf::{Dictionary, Document as PdfDoc, Object, ObjectId};
 
-use super::{
-    DocumentProfiles, ImageEmbeddingOptions, ImageFit, QuarterTurn, decide_image_embed,
-    prepare_pdf_image, with_source_image,
-};
-
+use super::encode::prepare_pdf_image;
 use super::layout::{ImageExportPreviewLayout, compute_image_export_layout};
-use super::rotate::rotated_dimensions;
+use super::page_content::{PdfRect, add_page, draw_image};
+use super::policy::decide_image_embed;
 use super::xobject::{EmbeddedImageXObject, PreparedImage};
+use super::{DocumentProfiles, ImageEmbeddingOptions, ImageFit, QuarterTurn};
+use crate::shared::raster_compression::with_source_image;
 
 mod passthrough;
 use passthrough::{try_prepare_original_page, try_prepare_positioned_original};
 
-fn name(s: &[u8]) -> Object {
-    Object::Name(s.to_vec())
-}
-
-fn int(n: i64) -> Object {
-    Object::Integer(n)
-}
+const IMAGE_NAME: &str = "Im0";
 
 fn build_image_content_stream(
     layout: ImageExportPreviewLayout,
     quarter_turns: QuarterTurn,
 ) -> String {
-    let (a, b, c, d, e, f) = match quarter_turns {
-        QuarterTurn::Identity => (
-            layout.draw_width_pt,
-            0.0,
-            0.0,
-            layout.draw_height_pt,
-            layout.draw_x_pt,
-            layout.draw_y_pt,
-        ),
-        QuarterTurn::Clockwise90 => (
-            0.0,
-            -layout.draw_height_pt,
-            layout.draw_width_pt,
-            0.0,
-            layout.draw_x_pt,
-            layout.draw_y_pt + layout.draw_height_pt,
-        ),
-        QuarterTurn::HalfTurn => (
-            -layout.draw_width_pt,
-            0.0,
-            0.0,
-            -layout.draw_height_pt,
-            layout.draw_x_pt + layout.draw_width_pt,
-            layout.draw_y_pt + layout.draw_height_pt,
-        ),
-        QuarterTurn::Clockwise270 => (
-            0.0,
-            layout.draw_height_pt,
-            -layout.draw_width_pt,
-            0.0,
-            layout.draw_x_pt + layout.draw_width_pt,
-            layout.draw_y_pt,
-        ),
+    let rect = PdfRect {
+        x: layout.draw_x_pt,
+        y: layout.draw_y_pt,
+        width: layout.draw_width_pt,
+        height: layout.draw_height_pt,
     };
+    let image = draw_image(IMAGE_NAME, rect, quarter_turns);
+    let (width, height) = (layout.page_width_pt, layout.page_height_pt);
 
     if layout.clip_to_page {
-        format!(
-            "q 0 0 {} {} re W n {:.4} {:.4} {:.4} {:.4} {:.4} {:.4} cm /Im0 Do Q\n",
-            layout.page_width_pt, layout.page_height_pt, a, b, c, d, e, f,
-        )
+        format!("q 0 0 {width} {height} re W n {image} Q\n")
     } else if layout.fill_background {
-        format!(
-            "1 g 0 0 {} {} re f q {:.4} {:.4} {:.4} {:.4} {:.4} {:.4} cm /Im0 Do Q\n",
-            layout.page_width_pt, layout.page_height_pt, a, b, c, d, e, f,
-        )
+        format!("1 g 0 0 {width} {height} re f q {image} Q\n")
     } else {
-        format!(
-            "q {:.4} {:.4} {:.4} {:.4} {:.4} {:.4} cm /Im0 Do Q\n",
-            a, b, c, d, e, f,
-        )
+        format!("q {image} Q\n")
     }
 }
 
@@ -134,13 +92,13 @@ fn prepare_decoded_image(
     with_source_image(
         path,
         |width, height| {
-            let (width, height) = rotated_dimensions(width, height, quarter_turns);
+            let (width, height) = quarter_turns.rotated_dimensions(width, height);
             let (width, height) = resize_to(width, height)?;
-            Some(rotated_dimensions(width, height, quarter_turns))
+            Some(quarter_turns.rotated_dimensions(width, height))
         },
         |image, descriptor| {
             let (width, height) =
-                rotated_dimensions(descriptor.width, descriptor.height, quarter_turns);
+                quarter_turns.rotated_dimensions(descriptor.width, descriptor.height);
             let prepared = prepare_pdf_image(
                 quarter_turns.rotate_image(image),
                 decide_image_embed(&descriptor, optimize),
@@ -158,28 +116,14 @@ pub(crate) fn append_image_page(
     profiles: &mut DocumentProfiles,
     page: ImagePage,
 ) -> ObjectId {
-    let page_w = page.layout.page_width_pt as i64;
-    let page_h = page.layout.page_height_pt as i64;
+    let (width, height) = (page.layout.page_width_pt, page.layout.page_height_pt);
+    let media_box = [0, 0, width as i64, height as i64].map(Object::Integer);
     let content = build_image_content_stream(page.layout, page.quarter_turns);
 
-    let img_id = page.image.add_to(doc, profiles);
-
-    let content_id = doc.add_object(Stream::new(Dictionary::new(), content.into_bytes()));
-
-    let mut xobject = Dictionary::new();
-    xobject.set("Im0", Object::Reference(img_id));
-    let mut resources = Dictionary::new();
-    resources.set("XObject", Object::Dictionary(xobject));
-
-    let mut page_dict = Dictionary::new();
-    page_dict.set("Type", name(b"Page"));
-    page_dict.set(
-        "MediaBox",
-        Object::Array(vec![int(0), int(0), int(page_w), int(page_h)]),
-    );
-    page_dict.set("Resources", Object::Dictionary(resources));
-    page_dict.set("Contents", Object::Reference(content_id));
-    doc.add_object(Object::Dictionary(page_dict))
+    let image_id = page.image.add_to(doc, profiles);
+    let mut xobjects = Dictionary::new();
+    xobjects.set(IMAGE_NAME, Object::Reference(image_id));
+    add_page(doc, media_box, xobjects, content)
 }
 
 /// Prepares one image for placement on an existing PDF page.
@@ -210,6 +154,7 @@ pub(super) fn prepare_positioned_image(
     Ok((image, QuarterTurn::Identity))
 }
 
+/// The size that gives the drawn image the resolution asked for, when that makes it smaller.
 fn resize_to_target_dpi(
     source_width_px: u32,
     source_height_px: u32,
@@ -227,14 +172,8 @@ fn resize_to_target_dpi(
     let width = desired_width as u32;
     let height = desired_height as u32;
 
-    if width == source_width_px && height == source_height_px {
-        return None;
-    }
-
-    // Only downscale during export; upscaling is slow and reduces quality.
-    if width > source_width_px || height > source_height_px {
-        return None;
-    }
-
-    Some((width, height))
+    let is_smaller = width <= source_width_px
+        && height <= source_height_px
+        && (width, height) != (source_width_px, source_height_px);
+    is_smaller.then_some((width, height))
 }

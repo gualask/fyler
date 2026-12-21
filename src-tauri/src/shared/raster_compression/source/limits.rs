@@ -11,15 +11,18 @@ const MAX_SOURCE_IMAGE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_WEBP_INPUT_BYTES: u64 = 64 * 1024 * 1024;
 pub(crate) const MAX_RASTER_DECODE_BYTES: u64 = 256 * 1024 * 1024;
 
-/// Checks the size of an encoded source. A format not known yet has the widest limit.
-pub(super) fn validate_source_byte_size(byte_size: u64, format: Option<ImageFormat>) -> Result<()> {
-    let limit = if format == Some(ImageFormat::WebP) {
+/// The largest encoded source that is read. A format not known yet has the widest limit.
+pub(crate) fn max_source_image_bytes(format: Option<ImageFormat>) -> u64 {
+    if format == Some(ImageFormat::WebP) {
         MAX_WEBP_INPUT_BYTES
     } else {
         MAX_SOURCE_IMAGE_BYTES
-    };
+    }
+}
+
+pub(super) fn validate_source_byte_size(byte_size: u64, format: Option<ImageFormat>) -> Result<()> {
     anyhow::ensure!(
-        byte_size <= limit,
+        byte_size <= max_source_image_bytes(format),
         "Image input exceeds the supported size limit"
     );
     Ok(())
