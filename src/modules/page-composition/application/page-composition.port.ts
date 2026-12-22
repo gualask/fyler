@@ -29,6 +29,7 @@ export interface PageCompositionNotifications {
     finishPageComposition(): void;
     showExportCompleted(): void;
     showError(error: unknown): void;
+    showToast(tone: 'warning', message: string): void;
 }
 
 const PageCompositionPortContext = createContext<PageCompositionPort | null>(null);

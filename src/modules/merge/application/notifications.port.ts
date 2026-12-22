@@ -1,3 +1,5 @@
+import type { MergeResult } from '../model/merge.types';
+
 /**
  * Notification surface consumed by the active merge workflow.
  *
@@ -18,8 +20,8 @@ export type MergeNotificationsApi = {
     /** Ends the merge unless `completeMerge` already did. */
     finishMerge: () => void;
 
-    showExportCompleted: () => void;
-    showExportCompletedWithOptimizationWarning: (count: number) => void;
+    /** Says that the export completed, and what in its result deserves a word. */
+    showExportCompleted: (outcome: MergeResult) => void;
 
     showError: (error: unknown) => void;
     showToast: (tone: 'success' | 'warning', message: string) => void;

@@ -1,16 +1,9 @@
-import {
-    type Dispatch,
-    useCallback,
-    useEffect,
-    useEffectEvent,
-    useMemo,
-    useReducer,
-    useState,
-} from 'react';
+import { type Dispatch, useCallback, useMemo, useReducer, useState } from 'react';
 
 import { usePrefetchImagePreview } from '@/capabilities/document-preview';
 import { type RecordDiagnostic, toDiagnosticMessage, useDiagnostics } from '@/shared/diagnostics';
 import type { TranslationKey } from '@/shared/i18n';
+import { useFileDrag } from '@/shared/ui';
 import {
     BATCH_IMAGE_PREVIEW_LONG_SIDE,
     type BatchCompressionSettings,
@@ -25,11 +18,7 @@ import {
     runnableSources,
     summarizeResults,
 } from '../model';
-import {
-    type BatchCompressionPort,
-    type BatchFileDragEvent,
-    useBatchCompressionPort,
-} from './batch-compression.port';
+import { type BatchCompressionPort, useBatchCompressionPort } from './batch-compression.port';
 
 type Translate = (key: TranslationKey, values?: Record<string, string | number>) => string;
 type BatchNotifications = {
@@ -109,7 +98,10 @@ function useSourceAcquisition({
                 category: 'files',
                 severity: 'info',
                 message: 'Added batch compression sources',
-                metadata: { added: added.length },
+                metadata: {
+                    added: added.length,
+                    refused: added.filter((source) => source.refusal).length,
+                },
             });
             return added;
         },
@@ -148,7 +140,7 @@ function useSourceAcquisition({
         [acquireSources, port, t],
     );
 
-    const handleFileDrag = useEffectEvent((event: BatchFileDragEvent) => {
+    useFileDrag(port.listenForFileDrag, (event) => {
         if (isRunning || notifications.isBusy) return setDragActive(false);
         if (event.type === 'enter' || event.type === 'over') return setDragActive(true);
         setDragActive(false);
@@ -159,7 +151,6 @@ function useSourceAcquisition({
         );
     });
 
-    useEffect(() => port.listenForFileDrag(handleFileDrag), [port]);
     return { addSources, isDragActive };
 }
 
@@ -265,10 +256,15 @@ export function useBatchWorkspace(notifications: BatchNotifications, t: Translat
             if (path) dispatch({ type: 'destinationChanged', path });
             return path;
         } catch (error) {
+            record({
+                category: 'files',
+                severity: 'error',
+                message: `Choose batch destination failed: ${toDiagnosticMessage(error)}`,
+            });
             notifications.showError(error);
             return '';
         }
-    }, [notifications, port]);
+    }, [notifications, port, record]);
 
     const chooseDestination = useCallback(async () => {
         await requestDestination();

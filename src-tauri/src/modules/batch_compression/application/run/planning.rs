@@ -10,6 +10,7 @@ use crate::modules::batch_compression::application::{
     BatchCompressionRequest, BatchCompressionSession, BatchCompressionSettings, BatchFileResult,
     BatchFileSystem, BatchSkipReason, OutputCommitMode,
 };
+use crate::shared::filesystem::file_name;
 
 use super::processing::skipped_result;
 
@@ -137,7 +138,7 @@ pub(super) fn plan_run<F: BatchFileSystem>(
         .collect()
 }
 
-fn lowercase_extension(path: &Path) -> String {
+pub(crate) fn lowercase_extension(path: &Path) -> String {
     path.extension()
         .map(|extension| extension.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default()
@@ -212,6 +213,9 @@ fn desired_extensions(
     }
 }
 
+/// Picks a name that is free in the destination. The user chose only the folder and confirmed no
+/// replacement, and the folder can be the one of the sources: a file that was already there is
+/// never replaced. The other workflows replace the file the user named in the save dialog.
 fn allocate_output<F: BatchFileSystem>(
     filesystem: &F,
     destination: &Path,
@@ -219,7 +223,6 @@ fn allocate_output<F: BatchFileSystem>(
     desired_extension: &str,
     reserved_names: &mut HashSet<String>,
 ) -> PathBuf {
-    let source_name = source.file_name().unwrap_or_default().to_string_lossy();
     let stem = source
         .file_stem()
         .filter(|stem| !stem.is_empty())
@@ -227,21 +230,19 @@ fn allocate_output<F: BatchFileSystem>(
         .to_string_lossy();
     let extension = desired_extension;
     let initial_name = if lowercase_extension(source) == desired_extension {
-        source_name.to_string()
+        file_name(source)
     } else {
         format!("{stem}.{extension}")
     };
     for suffix in 1usize.. {
-        let file_name = if suffix == 1 {
+        let name = if suffix == 1 {
             initial_name.clone()
         } else {
             format!("{stem}-{suffix}.{extension}")
         };
-        let candidate = destination.join(&file_name);
-        if !reserved_names.contains(&file_name.to_ascii_lowercase())
-            && !filesystem.exists(&candidate)
-        {
-            reserved_names.insert(file_name.to_ascii_lowercase());
+        let candidate = destination.join(&name);
+        if !reserved_names.contains(&name.to_ascii_lowercase()) && !filesystem.exists(&candidate) {
+            reserved_names.insert(name.to_ascii_lowercase());
             return candidate;
         }
     }

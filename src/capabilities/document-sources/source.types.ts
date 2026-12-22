@@ -16,7 +16,8 @@ export type SourceFile = {
     kind: DocumentSourceKind;
 };
 
-export type SkippedFileReason = 'unsupported_format' | 'read_error' | 'path_error';
+export type SkippedFileReason =
+    'unsupported_format' | 'multi_page_tiff' | 'read_error' | 'path_error';
 
 export type SkippedFile = {
     name: string;
@@ -34,4 +35,6 @@ export type OpenFilesResult = {
     files: SourceFile[];
     passwordRequired: PasswordProtectedFile[];
     skippedErrors: SkippedFile[];
+    /** IDs of the sources that were imported before and chosen again: they are not in `files`. */
+    alreadyOpen: string[];
 };

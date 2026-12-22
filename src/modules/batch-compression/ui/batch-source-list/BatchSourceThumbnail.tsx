@@ -1,31 +1,25 @@
-import { IconFile, IconFileTypePdf, IconPhoto } from '@tabler/icons-react';
+import { IconFileTypePdf, IconPhoto } from '@tabler/icons-react';
 import { useEffect, useMemo } from 'react';
 
 import { useImagePreview } from '@/capabilities/document-preview';
 import type { SourceFile } from '@/capabilities/document-sources';
 import { useLazyPdfRender, usePdfCache } from '@/infrastructure/pdfjs';
-import { BATCH_IMAGE_PREVIEW_LONG_SIDE, type BatchSource } from '../../model';
+import { BATCH_IMAGE_PREVIEW_LONG_SIDE, type BatchSource, hasPreview } from '../../model';
 
 const BATCH_THUMBNAIL_WIDTH = 64;
 const BATCH_THUMBNAIL_DENSITY =
     typeof window === 'undefined' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
 
 function SourceIcon({ source }: { source: BatchSource }) {
-    const color =
-        source.kind === 'pdf'
-            ? 'text-ui-kind-pdf'
-            : source.kind === 'image'
-              ? 'text-ui-kind-image'
-              : 'text-ui-text-muted';
-    if (source.kind === 'pdf')
-        return <IconFileTypePdf className={`h-5 w-5 ${color}`} aria-hidden="true" />;
-    if (source.kind === 'image')
-        return <IconPhoto className={`h-5 w-5 ${color}`} aria-hidden="true" />;
-    return <IconFile className={`h-5 w-5 ${color}`} aria-hidden="true" />;
+    return source.kind === 'pdf' ? (
+        <IconFileTypePdf className="h-5 w-5 text-ui-kind-pdf" aria-hidden="true" />
+    ) : (
+        <IconPhoto className="h-5 w-5 text-ui-kind-image" aria-hidden="true" />
+    );
 }
 
 function previewFile(source: BatchSource): SourceFile | undefined {
-    if (source.kind === 'unsupported') return undefined;
+    if (!hasPreview(source)) return undefined;
     return {
         id: source.id,
         originalPath: source.path,
@@ -84,7 +78,7 @@ export function BatchSourceThumbnail({
         >
             {previewUrl ? (
                 <img src={previewUrl} alt="" className="h-full w-full object-contain" />
-            ) : isNearViewport && source.kind !== 'unsupported' ? (
+            ) : isNearViewport && file ? (
                 <span className="h-7 w-6 animate-pulse rounded-sm bg-ui-border motion-reduce:animate-none" />
             ) : (
                 <SourceIcon source={source} />

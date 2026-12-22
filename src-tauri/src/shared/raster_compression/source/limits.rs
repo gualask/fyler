@@ -11,6 +11,20 @@ const MAX_SOURCE_IMAGE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_WEBP_INPUT_BYTES: u64 = 64 * 1024 * 1024;
 pub(crate) const MAX_RASTER_DECODE_BYTES: u64 = 256 * 1024 * 1024;
 
+/// A source image over a limit of what is read or decoded.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct ImageTooLarge(&'static str);
+
+/// Whether a source was refused for its size, in bytes or in pixels, and not because it is damaged.
+pub(crate) fn is_image_too_large(error: &anyhow::Error) -> bool {
+    error.is::<ImageTooLarge>()
+        || matches!(
+            error.downcast_ref::<image::ImageError>(),
+            Some(image::ImageError::Limits(_))
+        )
+}
+
 /// The largest encoded source that is read. A format not known yet has the widest limit.
 pub(crate) fn max_source_image_bytes(format: Option<ImageFormat>) -> u64 {
     if format == Some(ImageFormat::WebP) {
@@ -23,7 +37,7 @@ pub(crate) fn max_source_image_bytes(format: Option<ImageFormat>) -> u64 {
 pub(super) fn validate_source_byte_size(byte_size: u64, format: Option<ImageFormat>) -> Result<()> {
     anyhow::ensure!(
         byte_size <= max_source_image_bytes(format),
-        "Image input exceeds the supported size limit"
+        ImageTooLarge("Image input exceeds the supported size limit")
     );
     Ok(())
 }
@@ -43,11 +57,11 @@ pub(crate) fn validate_image_dimensions(width: u32, height: u32) -> Result<()> {
     anyhow::ensure!(width > 0 && height > 0, "Image has invalid dimensions");
     anyhow::ensure!(
         width <= MAX_IMAGE_DIMENSION && height <= MAX_IMAGE_DIMENSION,
-        "Image dimensions exceed the supported limit"
+        ImageTooLarge("Image dimensions exceed the supported limit")
     );
     anyhow::ensure!(
         u64::from(width).saturating_mul(u64::from(height)) <= MAX_IMAGE_PIXELS,
-        "Image pixel count exceeds the supported limit"
+        ImageTooLarge("Image pixel count exceeds the supported limit")
     );
     Ok(())
 }
@@ -76,8 +90,8 @@ mod tests {
     use image::ImageFormat;
 
     use super::{
-        MAX_SOURCE_IMAGE_BYTES, MAX_WEBP_INPUT_BYTES, validate_image_dimensions,
-        validate_source_byte_size,
+        MAX_SOURCE_IMAGE_BYTES, MAX_WEBP_INPUT_BYTES, is_image_too_large,
+        validate_image_dimensions, validate_source_byte_size,
     };
 
     #[test]
@@ -86,6 +100,19 @@ mod tests {
         assert!(validate_image_dimensions(0, 100).is_err());
         assert!(validate_image_dimensions(32_769, 1).is_err());
         assert!(validate_image_dimensions(16_384, 16_384).is_err());
+    }
+
+    #[test]
+    fn a_source_over_a_limit_is_told_from_a_damaged_one() {
+        for refused in [
+            validate_image_dimensions(32_769, 1),
+            validate_image_dimensions(16_384, 16_384),
+            validate_source_byte_size(MAX_SOURCE_IMAGE_BYTES + 1, None),
+        ] {
+            assert!(is_image_too_large(&refused.expect_err("over a limit")));
+        }
+        let damaged = validate_image_dimensions(0, 100).expect_err("no width");
+        assert!(!is_image_too_large(&damaged));
     }
 
     #[test]

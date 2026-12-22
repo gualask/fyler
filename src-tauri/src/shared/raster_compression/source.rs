@@ -15,6 +15,7 @@ mod generic;
 mod jpeg;
 mod limits;
 mod metadata;
+mod tiff;
 mod webp;
 
 use gate::DecodePermit;
@@ -23,12 +24,15 @@ pub(crate) use gate::{DecodeEntry, enter_image_decode};
 use generic::load_generic_source_image;
 use jpeg::load_jpeg_source_image;
 pub(super) use limits::{MAX_IMAGE_DIMENSION, validate_image_dimensions};
-pub(crate) use limits::{MAX_RASTER_DECODE_BYTES, max_source_image_bytes, validate_raster_layout};
+pub(crate) use limits::{
+    MAX_RASTER_DECODE_BYTES, is_image_too_large, max_source_image_bytes, validate_raster_layout,
+};
 use limits::{
     image_decode_limits, read_source_file, validate_source_byte_size, validate_source_file_size,
 };
 pub(super) use metadata::exif_orientation;
-pub(crate) use metadata::source_image_dimensions;
+pub(crate) use metadata::{is_animated_image, read_source_image_header, source_image_dimensions};
+pub(crate) use tiff::is_multi_page_tiff;
 pub(super) use webp::load_reduced_webp;
 use webp::load_webp_source_image;
 
@@ -121,6 +125,21 @@ pub(crate) fn source_image_format(path: &str) -> Result<SourceImageFormat> {
     Ok(source_format(open_source_reader(path)?.format()))
 }
 
+/// A source file that could not be opened or decoded, as opposed to a failure of the operation on
+/// its image. Its text leaves the path out: it can end up in a bug report.
+#[derive(Debug, thiserror::Error)]
+#[error("the source image cannot be read")]
+struct UnreadableSource {
+    path: String,
+}
+
+/// The path of the source file that an operation failed to read, when that is why it failed.
+pub(crate) fn unreadable_source_path(error: &anyhow::Error) -> Option<&str> {
+    error
+        .downcast_ref::<UnreadableSource>()
+        .map(|unreadable| unreadable.path.as_str())
+}
+
 /// Runs a complete source-image operation within the process-wide decode budget.
 ///
 /// `target` is the size the operation reduces the image to, for the one of the source. The image
@@ -131,7 +150,10 @@ pub(crate) fn with_source_image<T>(
     target: impl FnOnce(u32, u32) -> Option<(u32, u32)>,
     operation: impl FnOnce(DynamicImage, SourceImageDescriptor) -> Result<T>,
 ) -> Result<T> {
-    let (image, descriptor, _permit) = load_source_image(path, enter_image_decode(), target)?;
+    let (image, descriptor, _permit) = load_source_image(path, enter_image_decode(), target)
+        .with_context(|| UnreadableSource {
+            path: path.to_string(),
+        })?;
     operation(image, descriptor)
 }
 

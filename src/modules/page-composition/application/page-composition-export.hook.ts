@@ -3,12 +3,14 @@ import { type RefObject, useCallback, useState } from 'react';
 import { DEFAULT_JPEG_QUALITY } from '@/capabilities/compression-profiles';
 import type { RecordDiagnostic } from '@/shared/diagnostics';
 import { toDiagnosticMessage, useDiagnostics } from '@/shared/diagnostics';
+import { withSourceName } from '@/shared/errors';
 import { useTranslation } from '@/shared/i18n';
 import {
     type CompositionCompressionPreset,
     type CompositionJpegQuality,
     type CompositionOutputFormat,
     canExportComposition,
+    namedImageFiles,
     type PageComposition,
     toExportRequest,
 } from '../model';
@@ -80,11 +82,14 @@ export async function runPageCompositionExport({
             severity: 'error',
             message: `Page composition export failed: ${toDiagnosticMessage(error)}`,
         });
-        notifications.showError(error);
+        notifications.showError(withSourceName(error, namedImageFiles(composition)));
     } finally {
         if (exportStarted) notifications.finishPageComposition();
     }
 }
+
+/** The most careful preset: the names and numbers on a document must stay readable in print. */
+const DEFAULT_COMPOSITION_PRESET: CompositionCompressionPreset = 'light';
 
 export function usePageCompositionExport(
     compositionRef: RefObject<PageComposition>,
@@ -93,7 +98,7 @@ export function usePageCompositionExport(
     const { t } = useTranslation();
     const { record } = useDiagnostics();
     const compositionPort = usePageCompositionPort();
-    const [preset, setPreset] = useState<CompositionCompressionPreset>('light');
+    const [preset, setPreset] = useState(DEFAULT_COMPOSITION_PRESET);
     const [jpegQuality, setJpegQuality] = useState<CompositionJpegQuality>(DEFAULT_JPEG_QUALITY);
     const [outputFormat, setOutputFormat] = useState<CompositionOutputFormat>('pdf');
 

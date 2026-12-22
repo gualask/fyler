@@ -86,7 +86,7 @@ describe('focused native adapters', () => {
         const { tauriSupport } = await import('./tauri-support');
         const { openLatestRelease } = await import('./latest-release');
 
-        await tauriDocumentSources.openFilesDialog('Documents and images');
+        await tauriDocumentSources.openFilesDialog('Documents and images', { multiple: true });
         await tauriDocumentSources.openFilesFromPaths(['/tmp/example.pdf']);
         await tauriDocumentSources.unlockPdfSource('/tmp/protected.pdf', 'secret');
         await tauriDocumentSources.discardPendingSources(['/tmp/protected.pdf']);
@@ -128,7 +128,10 @@ describe('focused native adapters', () => {
         await openLatestRelease();
 
         assert.deepEqual(invokeCalls, [
-            { command: 'open_files_dialog', payload: { filterLabel: 'Documents and images' } },
+            {
+                command: 'open_files_dialog',
+                payload: { filterLabel: 'Documents and images', multiple: true },
+            },
             { command: 'open_files_from_paths', payload: { paths: ['/tmp/example.pdf'] } },
             {
                 command: 'unlock_pdf_source',

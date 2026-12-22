@@ -5,6 +5,7 @@ use super::progress::{emit_merge_progress_if_advanced, emit_progress};
 use super::source_cache::{
     PdfSourceCache, SourceCache, build_last_use_index, export_item_file_id,
     is_last_reference_to_source, load_cached_pdf_source, resolve_cached_source,
+    unreadable_source_error,
 };
 use super::{ExportItem, FileEdits, ImageFit, MergeRequest, OptimizeOptions, ProgressSink};
 
@@ -15,7 +16,9 @@ use crate::shared::pdf::image_embedding::{
     ImageEmbeddingOptions, ImageFit as CapabilityImageFit, ImagePage, QuarterTurn,
     prepare_image_page,
 };
-use crate::shared::raster_compression::{prepare_ahead, resolve_page_profile};
+use crate::shared::raster_compression::{
+    prepare_ahead, resolve_page_profile, unreadable_source_path,
+};
 
 fn image_fit_for_capability(image_fit: ImageFit) -> CapabilityImageFit {
     match image_fit {
@@ -70,6 +73,15 @@ fn validate_source_kind(
     ))
 }
 
+/// The document of an export, before its images are optimized.
+#[derive(Debug)]
+pub(super) struct ComposedDocument {
+    pub(super) document: PdfDoc,
+    /// Whether some of its pages come from a digitally signed PDF: the signatures do not hold here.
+    pub(super) has_signed_sources: bool,
+}
+
+/// Adds a page of a PDF source, and says whether that PDF is digitally signed.
 fn append_pdf_export_item(
     composer: &mut PdfComposer,
     pdf_cache: &mut PdfSourceCache,
@@ -77,7 +89,7 @@ fn append_pdf_export_item(
     file_id: &str,
     page_num: u32,
     edits: Option<&FileEdits>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<bool> {
     let entry = load_cached_pdf_source(pdf_cache, file_id, source)?;
     composer.push_pdf_page(
         &entry.doc,
@@ -85,7 +97,7 @@ fn append_pdf_export_item(
         page_num,
         quarter_turns_for_pdf_page(edits, page_num),
     )?;
-    Ok(())
+    Ok(entry.is_signed)
 }
 
 /// Looks up the source of every page, so that a page without a usable one fails the export before
@@ -112,7 +124,7 @@ pub(super) fn compose_document<R: SourceLookup, S: ProgressSink + ?Sized>(
     sink: &S,
     registry: &R,
     req: &MergeRequest,
-) -> anyhow::Result<PdfDoc> {
+) -> anyhow::Result<ComposedDocument> {
     emit_progress(sink, "preparing-documents", 0);
     let sources = resolve_sources(registry, &req.pages)?;
     let image_fit = image_fit_for_capability(req.image_fit);
@@ -133,7 +145,10 @@ pub(super) fn compose_document<R: SourceLookup, S: ProgressSink + ?Sized>(
                 quarter_turn_for_image(req.edits.get(file_id)),
                 &image_options,
             )
-            .context("prepare image page")
+            .map_err(|error| match unreadable_source_path(&error) {
+                Some(_) => unreadable_source_error(file_id),
+                None => error.context("prepare image page"),
+            })
         },
         |image_pages| compose_pages(sink, req, &sources, image_pages),
     )
@@ -144,10 +159,11 @@ fn compose_pages<S: ProgressSink + ?Sized>(
     req: &MergeRequest,
     sources: &SourceCache<'_>,
     mut image_pages: impl Iterator<Item = anyhow::Result<ImagePage>>,
-) -> anyhow::Result<PdfDoc> {
+) -> anyhow::Result<ComposedDocument> {
     let mut pdf_cache = PdfSourceCache::new();
     let last_use_index_by_file_id = build_last_use_index(&req.pages);
     let mut composer = PdfComposer::new();
+    let mut has_signed_sources = false;
     let mut last_merge_progress = 5;
 
     emit_progress(sink, "merging-pages", 5);
@@ -160,7 +176,7 @@ fn compose_pages<S: ProgressSink + ?Sized>(
                 composer.push_image_page(image_page);
             }
             ExportItem::Pdf { file_id, page_num } => {
-                append_pdf_export_item(
+                has_signed_sources |= append_pdf_export_item(
                     &mut composer,
                     &mut pdf_cache,
                     &sources[file_id.as_str()],
@@ -181,7 +197,10 @@ fn compose_pages<S: ProgressSink + ?Sized>(
         emit_merge_progress_if_advanced(sink, index + 1, req.pages.len(), &mut last_merge_progress);
     }
 
-    composer.finish()
+    Ok(ComposedDocument {
+        document: composer.finish()?,
+        has_signed_sources,
+    })
 }
 
 #[cfg(test)]
@@ -238,6 +257,7 @@ mod tests {
         let document = compose_document(&NoProgress, &registry, &request);
         let _ = std::fs::remove_file(path);
         let embedded = document?
+            .document
             .objects
             .values()
             .filter_map(|object| object.as_stream().ok())
@@ -333,7 +353,7 @@ mod tests {
         };
 
         let registry = ImagesAndPdf(folder.path().to_path_buf());
-        let document = compose_document(&NoProgress, &registry, &request)?;
+        let document = compose_document(&NoProgress, &registry, &request)?.document;
 
         let image_widths = document
             .get_pages()

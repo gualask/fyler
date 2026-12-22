@@ -3,10 +3,10 @@ use std::collections::HashMap;
 use super::OptimizationOptions;
 use super::analysis::ImageUsage;
 use super::candidate::{ImageCandidate, SourceEncoding};
+use crate::shared::pdf::resolution;
 use crate::shared::raster_compression;
 use crate::shared::raster_compression::AUTOMATIC_LOSSY_QUALITY;
 
-const AUTO_DPI_HYSTERESIS: f32 = 25.0;
 const MIN_LONG_SIDE_PX: u32 = 256;
 const MIN_AUTO_JPEG_SOURCE_BYTES: usize = 128 * 1024;
 
@@ -43,7 +43,7 @@ fn choose_resize(
     usages: Option<&[ImageUsage]>,
     opts: &OptimizationOptions,
 ) -> Option<(u32, u32)> {
-    let chosen = resize_by_target_dpi(candidate, usages, opts.target_dpi.map(f32::from))?;
+    let chosen = resize_by_target_dpi(candidate, usages?, opts.target_dpi?)?;
 
     let original_area = u64::from(candidate.width) * u64::from(candidate.height);
     let next_area = u64::from(chosen.0) * u64::from(chosen.1);
@@ -60,37 +60,19 @@ fn choose_resize(
 
 fn resize_by_target_dpi(
     candidate: &ImageCandidate,
-    usages: Option<&[ImageUsage]>,
-    target_dpi: Option<f32>,
+    usages: &[ImageUsage],
+    target_dpi: u16,
 ) -> Option<(u32, u32)> {
-    let target_dpi = target_dpi?;
-    let usages = usages?;
+    let size = (candidate.width, candidate.height);
+    // The page that draws the image largest decides: the others show fewer of its pixels.
     let effective_dpi = usages
         .iter()
-        .filter_map(|usage| effective_dpi(candidate, usage))
-        .reduce(f32::min)?;
-
-    if effective_dpi <= target_dpi + AUTO_DPI_HYSTERESIS {
-        return None;
-    }
-
-    let scale = target_dpi / effective_dpi;
-    Some((
-        ((candidate.width as f32 * scale).round() as u32).max(1),
-        ((candidate.height as f32 * scale).round() as u32).max(1),
-    ))
-}
-
-fn effective_dpi(candidate: &ImageCandidate, usage: &ImageUsage) -> Option<f32> {
-    let draw_width_in = usage.drawn_width_pt / 72.0;
-    let draw_height_in = usage.drawn_height_pt / 72.0;
-    if draw_width_in <= 0.0 || draw_height_in <= 0.0 {
-        return None;
-    }
-
-    let dpi_x = candidate.width as f32 / draw_width_in;
-    let dpi_y = candidate.height as f32 / draw_height_in;
-    Some(dpi_x.min(dpi_y))
+        .filter_map(|usage| {
+            let drawn_size = (usage.drawn_width_pt.into(), usage.drawn_height_pt.into());
+            resolution::effective_dpi(size, drawn_size)
+        })
+        .reduce(f64::min)?;
+    resolution::reduced_size(size, effective_dpi, target_dpi)
 }
 
 /// A quality asked for applies to every image. A resolution alone reencodes, at the automatic
@@ -105,6 +87,9 @@ fn choose_jpeg_quality(
         .or(is_automatic.then_some(AUTOMATIC_LOSSY_QUALITY))
 }
 
+/// Whether a raw image is large enough to try as a JPEG, which stays only when it is clearly smaller:
+/// photos become JPEG, while screenshots and flat graphics stay as they are. For image files see
+/// `stays_lossless` in the embedding policy.
 fn should_auto_jpeg_raw(candidate: &ImageCandidate) -> bool {
     matches!(candidate.source_encoding, SourceEncoding::Raw)
         && candidate.original_size >= MIN_AUTO_JPEG_SOURCE_BYTES

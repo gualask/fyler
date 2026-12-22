@@ -13,6 +13,8 @@ mod raster;
 mod resize;
 mod savings;
 mod source;
+#[cfg(test)]
+pub(crate) mod test_images;
 
 pub(crate) use alpha::{flatten_to_rgb, flatten_to_white, flatten_to_white_rgb};
 pub(crate) use color_profile::{ColorProfile, ProfiledSamples};
@@ -29,6 +31,7 @@ pub(crate) use raster::{Raster, RasterColor};
 pub(crate) use savings::should_keep_original;
 pub(crate) use source::{
     DecodeEntry, MAX_RASTER_DECODE_BYTES, SourceImageDescriptor, SourceImageFormat,
-    enter_image_decode, max_source_image_bytes, source_image_dimensions, source_image_format,
-    validate_raster_layout, with_source_image, with_source_image_bytes,
+    enter_image_decode, is_animated_image, is_image_too_large, is_multi_page_tiff,
+    max_source_image_bytes, read_source_image_header, source_image_dimensions, source_image_format,
+    unreadable_source_path, validate_raster_layout, with_source_image, with_source_image_bytes,
 };

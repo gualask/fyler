@@ -9,8 +9,11 @@ import type {
 } from './batch-compression.types';
 
 export const DEFAULT_BATCH_SETTINGS: BatchCompressionSettings = {
+    // Whoever compresses files wants them clearly smaller, so this starts from a stronger preset
+    // than the workflows that make a new document.
     preset: 'balanced',
     imageOutputMode: 'convertToJpeg',
+    // Always sent, the default too: see `explicitJpegQuality` for the workflows that leave it out.
     jpegQuality: DEFAULT_JPEG_QUALITY,
     jpegBackground: [255, 255, 255],
 };
@@ -206,6 +209,14 @@ export function batchWorkspaceReducer(
                 sources: failedSources(state.sources, action.sourceIds, action.settings),
             };
     }
+}
+
+/**
+ * Whether dropping the list would lose something the user still has to do. A file that failed does
+ * not count: it was tried, and its result was shown.
+ */
+export function hasFilesToCompress(state: BatchWorkspaceState): boolean {
+    return state.sources.some((source) => ['ready', 'needsUpdate'].includes(source.state));
 }
 
 export function runnableSources(state: BatchWorkspaceState): BatchSource[] {

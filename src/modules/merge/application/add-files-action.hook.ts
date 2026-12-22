@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
-import { toDiagnosticMessage, useDiagnostics } from '@/shared/diagnostics';
-import { classifyAddFilesResult } from './add-files-action-result';
+import { useDiagnostics } from '@/shared/diagnostics';
 import type { MergeNotificationsApi } from './notifications.port';
+import { DROPPED_FILES, importSources, PICKED_FILES } from './source-import';
 import type { useWorkspace } from './workspace';
 
 interface AddFilesActionDeps {
@@ -11,35 +11,30 @@ interface AddFilesActionDeps {
 
 export function useAddFilesAction({ workspace, notifications }: AddFilesActionDeps) {
     const { record } = useDiagnostics();
+    const { addFiles, openSourceFiles, openDroppedFiles } = workspace;
 
-    const handleAddFiles = useCallback(() => {
-        if (!notifications.beginOpeningFiles()) return;
-        record({ category: 'files', severity: 'info', message: 'Open files dialog started' });
-        void workspace
-            .addFiles({ onImportReady: notifications.finishOpeningFiles })
-            .then(({ files: addedFiles, skippedErrors }) => {
-                const result = classifyAddFilesResult({
-                    addedCount: addedFiles.length,
-                    skippedCount: skippedErrors.length,
-                });
+    const addPickedFiles = useCallback(() => {
+        void importSources({
+            origin: PICKED_FILES,
+            openFiles: openSourceFiles,
+            addFiles,
+            notifications,
+            record,
+        });
+    }, [addFiles, notifications, openSourceFiles, record]);
 
-                record({
-                    category: 'files',
-                    severity: result.diagnosticSeverity,
-                    message: result.diagnosticMessage,
-                    metadata: result.metadata,
-                });
-            })
-            .catch((error) => {
-                record({
-                    category: 'files',
-                    severity: 'error',
-                    message: `Open files failed: ${toDiagnosticMessage(error)}`,
-                });
-                notifications.showError(error);
-            })
-            .finally(() => notifications.finishOpeningFiles());
-    }, [notifications, record, workspace]);
+    const addDroppedFiles = useCallback(
+        (paths: string[]) => {
+            void importSources({
+                origin: DROPPED_FILES,
+                openFiles: () => openDroppedFiles(paths),
+                addFiles,
+                notifications,
+                record,
+            });
+        },
+        [addFiles, notifications, openDroppedFiles, record],
+    );
 
-    return handleAddFiles;
+    return { addPickedFiles, addDroppedFiles };
 }

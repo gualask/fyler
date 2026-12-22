@@ -15,6 +15,7 @@ export function FileRow({ file, selected, onSelect, onRemove }: Props) {
     const { locale, t } = useTranslation();
 
     const fileSize = formatByteSize(file.byteSize, locale);
+    const removeLabel = t('fileList.remove', { name: file.name });
 
     return (
         <div
@@ -87,9 +88,10 @@ export function FileRow({ file, selected, onSelect, onRemove }: Props) {
                         ? 'opacity-100 scale-100'
                         : 'pointer-events-none opacity-0 scale-95 group-hover:pointer-events-auto group-hover:opacity-100 group-hover:scale-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-focus-within:scale-100',
                 ].join(' ')}
-                title={t('fileList.remove')}
+                title={removeLabel}
+                aria-label={removeLabel}
             >
-                <IconX className="h-3.5 w-3.5" />
+                <IconX className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
         </div>
     );

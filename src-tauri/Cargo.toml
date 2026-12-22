@@ -40,14 +40,15 @@ rayon = "1"
 moxcms = "0.8"
 fast_image_resize = { version = "6", default-features = false, features = ["std"] }
 jpeg-encoder = { version = "0.7", default-features = false, features = ["std"] }
-webpx = { version = "0.4.0", default-features = false, features = ["decode", "encode", "icc", "std"] }
+tiff = { version = "0.11.3", default-features = false }
+webpx = { version = "0.4.0", default-features = false, features = ["animation", "decode", "encode", "icc", "std"] }
 url = "2"
 zune-jpeg = "0.5.17"
 tauri-plugin-updater = { version = "2", optional = true }
 tauri-plugin-process = { version = "2", optional = true }
 
 [dev-dependencies]
-webpx = { version = "0.4.0", default-features = false, features = ["animation", "decode", "encode", "icc", "std"] }
+png = "0.18"
 
 [profile.dev]
 debug = 1

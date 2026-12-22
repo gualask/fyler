@@ -8,6 +8,11 @@ import {
 } from './batch-compression.model';
 import { currentSummary } from './batch-compression.summary';
 import { completedState, source } from './batch-compression.test-support';
+import type { BatchSource } from './batch-compression.types';
+
+function refused(name: string): BatchSource {
+    return { ...source(name), refusal: 'protectedPdf', state: 'skipped' };
+}
 
 test('excludes stale results from current aggregate totals', () => {
     const initial = completedState([source('document.pdf'), source('photo.png')]);
@@ -66,4 +71,17 @@ test('counts in the size totals only the files a run wrote', () => {
         originalBytes: 1_000,
         outputBytes: 600,
     });
+});
+
+test('a refused file counts as skipped once there is a run to count it with', () => {
+    const waiting = { ...INITIAL_BATCH_WORKSPACE, sources: [refused('locked.pdf')] };
+    const done = completedState([source('photo.png')]);
+    const withRefused = { ...done, sources: [...done.sources, refused('locked.pdf')] };
+
+    assert.equal(currentSummary(waiting).skipped, 0);
+    assert.equal(currentSummary({ ...waiting, isRunning: true }).skipped, 1);
+    assert.deepEqual(
+        [currentSummary(withRefused).compressed, currentSummary(withRefused).skipped],
+        [1, 1],
+    );
 });

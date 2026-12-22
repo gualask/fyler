@@ -2,6 +2,11 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 
 const REGION_WIDTH_IN = 190 / 25.4;
 const REGION_HEIGHT_IN = 133.5 / 25.4;
+/**
+ * A region holds an image, so a PDF page becomes one: the preview, the PDF, and the JPEG then show
+ * the same picture. This is the resolution of a good print, and the preset lowers it on export.
+ * Create a PDF copies the page itself instead.
+ */
 const TARGET_DPI = 300;
 const MAX_IMAGE_DIMENSION = 32_768;
 const MAX_IMAGE_PIXELS = 64 * 1024 * 1024;

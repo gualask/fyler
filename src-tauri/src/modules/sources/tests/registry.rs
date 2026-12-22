@@ -26,7 +26,9 @@ fn concurrent_path_reservations_have_exactly_one_winner() {
             let barrier = barrier.clone();
             thread::spawn(move || {
                 barrier.wait();
-                registry.reserve_import_paths(["/tmp/shared-source.png".to_string()])
+                registry
+                    .reserve_import_paths(["/tmp/shared-source.png".to_string()])
+                    .paths
             })
         })
         .collect::<Vec<_>>();

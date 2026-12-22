@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { toDiagnosticMessage, useDiagnostics } from '@/shared/diagnostics';
+import { withSourceName } from '@/shared/errors';
 import {
     type CompositionPreviewLayout,
+    namedImageFiles,
     type PageComposition,
     toPreviewLayoutRequest,
 } from '../model';
@@ -33,7 +35,7 @@ export function useCompositionPreview(
                     severity: 'error',
                     message: `Page composition preview failed: ${toDiagnosticMessage(error)}`,
                 });
-                showError(error);
+                showError(withSourceName(error, namedImageFiles(composition)));
                 setStatus(messages.error);
             });
         return () => {

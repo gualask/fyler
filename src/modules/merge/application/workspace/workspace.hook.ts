@@ -1,8 +1,7 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { useStore } from 'zustand';
 import { useFinalPages } from '../../model/final-pages.hook';
 import { createWorkspaceStore, type WorkspaceStoreApi } from '../../model/workspace.store';
-import { useFileDrop } from '../file-drop.hook';
 import { useProtectedPdfImportResolver } from '../protected-pdf-import';
 import { useSourceSession } from '../source-session.hook';
 import {
@@ -23,14 +22,8 @@ function useWorkspaceStore(): WorkspaceStoreApi {
 
 export function useWorkspace({
     onFilesAdded,
-    onDropError,
-    onDropImportStart,
-    onDropImportReady,
 }: {
     onFilesAdded?: (event: WorkspaceFilesAddedEvent) => void;
-    onDropError?: (error: unknown) => void;
-    onDropImportStart?: () => boolean;
-    onDropImportReady?: () => void;
 } = {}) {
     const store = useWorkspaceStore();
     const selectedId = useStore(store, (state) => state.ui.selectedId);
@@ -51,6 +44,7 @@ export function useWorkspace({
         editsByFile,
         addSourceFiles,
         openSourceFiles,
+        openDroppedFiles,
         removeSourceFile,
         removeSourceFiles,
         clearSourceFiles,
@@ -72,10 +66,9 @@ export function useWorkspace({
         [files, selectedId],
     );
     const { resolveImportResult, passwordDialog } = useProtectedPdfImportResolver();
-    const { acceptFiles, addFiles } = useWorkspaceImportActions({
+    const { addFiles } = useWorkspaceImportActions({
         applyFilesAddedUi,
         addSourceFiles,
-        openSourceFiles,
         resolveImportResult,
         handleSessionFilesAdded,
     });
@@ -96,18 +89,6 @@ export function useWorkspace({
     const { focusFinalPageSource, focusFinalPageInDocument } =
         useWorkspaceFocusActions(focusSource);
 
-    const handleDropError = useCallback(
-        (error: unknown) => {
-            onDropError?.(error);
-        },
-        [onDropError],
-    );
-
-    const { isDragOver } = useFileDrop(acceptFiles, handleDropError, {
-        beginImport: onDropImportStart,
-        finishImport: onDropImportReady,
-    });
-
     return {
         store,
         files,
@@ -117,6 +98,8 @@ export function useWorkspace({
         selectedFile,
         selectFile,
         focusedSource,
+        openSourceFiles,
+        openDroppedFiles,
         addFiles,
         removeFile,
         removeFiles,
@@ -125,7 +108,6 @@ export function useWorkspace({
         focusFinalPageSource,
         focusFinalPageInDocument,
         reorderFiles,
-        isDragOver,
         passwordDialog,
         ...finalPagesApi,
     };

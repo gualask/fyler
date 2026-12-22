@@ -35,7 +35,7 @@ export function Toast({ message, tone }: Props) {
     return (
         <motion.div
             className={[
-                'fixed bottom-6 left-1/2 z-[100] flex max-w-[min(28rem,calc(100vw-2rem))] items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm font-medium',
+                'fixed bottom-6 left-1/2 z-[100] flex w-max max-w-[min(28rem,calc(100vw-2rem))] items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm font-medium',
                 className,
             ].join(' ')}
             style={{ x: '-50%' }}
@@ -47,7 +47,7 @@ export function Toast({ message, tone }: Props) {
             aria-live="polite"
         >
             <Icon className={`h-4 w-4 shrink-0 ${iconClass}`} stroke={2} />
-            <span className="min-w-0 truncate">{message}</span>
+            <span className="line-clamp-4 min-w-0 wrap-anywhere">{message}</span>
         </motion.div>
     );
 }

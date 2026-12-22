@@ -3,9 +3,12 @@ type DiagnosticSeverity = 'info' | 'warn';
 export function classifyAddFilesResult({
     addedCount,
     skippedCount,
+    emptyMessage,
 }: {
     addedCount: number;
     skippedCount: number;
+    /** What an import that neither added nor skipped a file means, by where the files came from. */
+    emptyMessage: string;
 }): {
     diagnosticSeverity: DiagnosticSeverity;
     diagnosticMessage: string;
@@ -29,7 +32,7 @@ export function classifyAddFilesResult({
 
     return {
         diagnosticSeverity: 'info',
-        diagnosticMessage: 'Open files dialog canceled',
+        diagnosticMessage: emptyMessage,
         metadata: { addedCount, skippedCount },
     };
 }

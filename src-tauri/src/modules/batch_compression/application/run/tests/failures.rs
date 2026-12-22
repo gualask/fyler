@@ -50,6 +50,25 @@ fn a_source_over_the_size_limit_fails_as_too_large() {
     );
 }
 
+/// The selection refuses such an image for its size, and a file can change after it is selected.
+#[test]
+fn an_image_with_too_many_pixels_fails_for_the_reason_its_selection_gives() {
+    let filesystem = MemoryFileSystem::with_destination("destination");
+    let mut huge = std::io::Cursor::new(Vec::new());
+    image::GrayImage::new(32_769, 1)
+        .write_to(&mut huge, image::ImageFormat::Png)
+        .expect("PNG sample");
+    filesystem.put("source/huge.png", huge.into_inner());
+
+    let result = first_run(&filesystem, "source/huge.png");
+
+    assert_eq!(result.status, BatchFileStatus::Failed);
+    assert_eq!(
+        result.failure_reason,
+        Some(BatchFailureReason::SourceTooLarge)
+    );
+}
+
 #[test]
 fn each_kind_of_source_is_read_up_to_its_own_size_limit() {
     const MIB: u64 = 1024 * 1024;
@@ -58,7 +77,7 @@ fn each_kind_of_source_is_read_up_to_its_own_size_limit() {
         .expect("WebP sample");
 
     for (path, content, limit) in [
-        ("source/scan.pdf", pdf(false), 256 * MIB),
+        ("source/scan.pdf", pdf(false), 512 * MIB),
         ("source/scan.png", png(1), 256 * MIB),
         ("source/scan.webp", webp, 64 * MIB),
     ] {

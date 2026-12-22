@@ -17,6 +17,16 @@ use state::RegistryState;
 
 static REGISTRY_LOCK_POISON_LOGGED: AtomicBool = AtomicBool::new(false);
 
+/// What became of the paths an import asked for. A path in neither list is being read already, or
+/// waits for its password.
+#[derive(Debug, Default)]
+pub(in crate::modules::sources) struct ImportReservation {
+    /// The paths this import has to read.
+    pub(in crate::modules::sources) paths: Vec<String>,
+    /// The IDs of the sources the other paths are registered as.
+    pub(in crate::modules::sources) already_open: Vec<String>,
+}
+
 #[derive(Clone)]
 /// Thread-safe in-memory registry of imported sources.
 ///
@@ -104,24 +114,27 @@ impl SourceRegistry {
     pub(in crate::modules::sources) fn reserve_import_paths(
         &self,
         paths: impl IntoIterator<Item = String>,
-    ) -> Vec<String> {
+    ) -> ImportReservation {
         let mut state = self.write_state();
-        let mut accepted = Vec::new();
+        let mut reservation = ImportReservation::default();
         let mut seen = HashSet::new();
 
         for path in paths {
             if !seen.insert(path.clone())
-                || state.id_by_original_path.contains_key(&path)
                 || state.paths_in_progress.contains(&path)
                 || state.password_required_paths.contains(&path)
             {
                 continue;
             }
+            if let Some(file_id) = state.id_by_original_path.get(&path) {
+                reservation.already_open.push(file_id.clone());
+                continue;
+            }
             state.paths_in_progress.insert(path.clone());
-            accepted.push(path);
+            reservation.paths.push(path);
         }
 
-        accepted
+        reservation
     }
 
     pub(in crate::modules::sources) fn cancel_import_paths(&self, paths: &[String]) {

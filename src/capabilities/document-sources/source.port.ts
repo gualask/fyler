@@ -16,7 +16,7 @@ export type FileDragEvent =
  * the application composition root.
  */
 export interface DocumentSourcesPort {
-    openFilesDialog(filterLabel: string): Promise<OpenFilesResult>;
+    openFilesDialog(filterLabel: string, options: { multiple: boolean }): Promise<OpenFilesResult>;
     openFilesFromPaths(paths: string[]): Promise<OpenFilesResult>;
     unlockPdfSource(path: string, password: string): Promise<SourceFile>;
     discardPendingSources(paths: string[]): Promise<void>;

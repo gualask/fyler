@@ -1,4 +1,5 @@
 import { explicitJpegQuality } from '@/capabilities/compression-profiles';
+import type { SourceFile } from '@/capabilities/document-sources';
 import type {
     CompositionCompressionPreset,
     CompositionJpegQuality,
@@ -79,18 +80,22 @@ export function pageCompositionReducer(
     }
 }
 
-function sourceFileIds(source: CompositionSource | null): string[] {
+function filesForSource(source: CompositionSource | null): SourceFile[] {
     if (!source) return [];
-    return source.kind === 'image' ? [source.file.id] : [source.file.id, source.rasterFile.id];
+    return source.kind === 'image' ? [source.file] : [source.file, source.rasterFile];
+}
+
+/** The files a composition holds, each once: the same file can be on both sides. */
+export function ownedFiles(composition: PageComposition): SourceFile[] {
+    const files = [
+        ...filesForSource(composition.regions.top.source),
+        ...filesForSource(composition.regions.bottom.source),
+    ];
+    return [...new Map(files.map((file) => [file.id, file])).values()];
 }
 
 export function ownedSourceIds(composition: PageComposition): string[] {
-    return [
-        ...new Set([
-            ...sourceFileIds(composition.regions.top.source),
-            ...sourceFileIds(composition.regions.bottom.source),
-        ]),
-    ];
+    return ownedFiles(composition).map((file) => file.id);
 }
 
 export function releasedSourceIds(before: PageComposition, after: PageComposition): string[] {
@@ -100,6 +105,16 @@ export function releasedSourceIds(before: PageComposition, after: PageCompositio
 
 function imageReference(source: CompositionSource): string {
     return source.kind === 'image' ? source.file.id : source.rasterFile.id;
+}
+
+/**
+ * The files the backend reads for a composition, with the names the user knows them by: a page
+ * chosen from a PDF is read from a picture of it, and goes by the name of that PDF.
+ */
+export function namedImageFiles(composition: PageComposition): { id: string; name: string }[] {
+    return [composition.regions.top.source, composition.regions.bottom.source].flatMap((source) =>
+        source ? [{ id: imageReference(source), name: source.file.name }] : [],
+    );
 }
 
 export function canExportComposition(composition: PageComposition): boolean {

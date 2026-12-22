@@ -8,6 +8,7 @@ use crate::modules::page_composition::application::contracts::{
 };
 use crate::modules::page_composition::application::{PageCompositionOutputWriter, ProgressSink};
 use crate::modules::sources::{DocKind, ImagePreviewBytes, RegisteredSource, SourceLookup};
+use crate::shared::error::AppError;
 use crate::shared::operation_progress::OperationProgressEnvelope;
 use crate::shared::pdf::image_embedding::QuarterTurn;
 use crate::shared::raster_compression::CompressionPreset;
@@ -198,5 +199,62 @@ fn a_quality_asked_with_the_preset_reencodes_the_jpeg() -> anyhow::Result<()> {
 
     assert!(!images.is_empty());
     assert!(images.iter().all(|image| *image != original));
+    Ok(())
+}
+
+/// Exports two different images in both formats after `damage` changed the one on the back, and
+/// gives the payload of each failure.
+fn failures_after(damage: impl Fn(&std::path::Path)) -> anyhow::Result<Vec<serde_json::Value>> {
+    let folder = tempfile::tempdir()?;
+    let source = |name: &str| -> anyhow::Result<RegisteredSource> {
+        let path = folder.path().join(name);
+        let picture = image::RgbImage::from_fn(640, 480, |x, y| image::Rgb([x as u8, y as u8, 90]));
+        picture.save(&path)?;
+        Ok(RegisteredSource {
+            original_path: path.to_string_lossy().to_string(),
+            kind: DocKind::Image,
+            password: None,
+        })
+    };
+    let registry = Registry(HashMap::from([
+        ("front".to_string(), source("front.png")?),
+        ("back".to_string(), source("tax-return.png")?),
+    ]));
+    damage(&folder.path().join("tax-return.png"));
+
+    [CompositionOutputFormat::Pdf, CompositionOutputFormat::Jpeg]
+        .into_iter()
+        .map(|format| {
+            let error = export_page_composition(
+                &Sink::default(),
+                &registry,
+                &Writer::default(),
+                request(format, "/authorized/output"),
+            )
+            .expect_err("the back cannot be read");
+            Ok(serde_json::to_value(AppError::from(error))?)
+        })
+        .collect()
+}
+
+#[test]
+fn an_original_that_cannot_be_read_any_more_is_told_by_its_id() -> anyhow::Result<()> {
+    let moved = failures_after(|path| std::fs::remove_file(path).expect("remove the file"))?;
+    // Its header still reads: only the decode finds the damage.
+    let damaged = failures_after(|path| {
+        let bytes = std::fs::read(path).expect("read the file");
+        std::fs::write(path, &bytes[..bytes.len() / 2]).expect("cut the file");
+    })?;
+
+    for failure in moved.into_iter().chain(damaged) {
+        assert_eq!(
+            failure,
+            serde_json::json!({
+                "code": "source_unreadable",
+                "message": "source_unreadable",
+                "meta": { "fileId": "back" },
+            })
+        );
+    }
     Ok(())
 }

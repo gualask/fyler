@@ -16,6 +16,15 @@ pub fn count_pages_with_password(path: &str, password: Option<&str>) -> Result<u
     Ok(metadata.page_count)
 }
 
+/// Whether a PDF that was loaded still waits for a password, and so came without its objects.
+///
+/// Loading takes the entry away once it opens the PDF, also when the password is empty and the
+/// protection only restricts what a reader may do. The entry can be a dictionary of its own or a
+/// reference to one, and `Document::is_encrypted` sees only the second.
+pub fn needs_password(document: &PdfDoc) -> bool {
+    document.trailer.has(b"Encrypt")
+}
+
 /// Returns true when a PDF open/count error indicates that a password is needed.
 pub fn is_password_required_error(error: &anyhow::Error) -> bool {
     let Some(pdf_error) = error.downcast_ref::<lopdf::Error>() else {

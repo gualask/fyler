@@ -68,6 +68,7 @@ async function exportOnce({
             showError: (error) => {
                 shown.push(error);
             },
+            showToast: () => undefined,
         },
         record: (entry) => {
             recorded.push(entry);
@@ -118,6 +119,33 @@ describe('a front/back export leaves a trace for a support report', () => {
         assert.equal(calls.completed, 0);
         assert.equal(calls.progressCompleted, 0);
         assert.equal(calls.finished, 1);
+    });
+
+    test('a page of a PDF that cannot be read goes by the name of its PDF, on screen only', async () => {
+        const composition = pageCompositionReducer(filledComposition(), {
+            type: 'assign',
+            region: 'bottom',
+            source: {
+                kind: 'pdf-page',
+                file: { ...image('pdf'), kind: 'pdf', name: 'identity-card.pdf' },
+                pageNum: 2,
+                rasterFile: { ...image('raster'), name: 'PDF page raster.jpg' },
+            },
+        });
+        const { recorded, shown } = await exportOnce({
+            composition,
+            exportComposition: () =>
+                Promise.reject({ code: 'source_unreadable', meta: { fileId: 'raster' } }),
+        });
+
+        assert.deepEqual(shown, [
+            {
+                code: 'source_unreadable',
+                message: undefined,
+                meta: { fileId: 'raster', name: 'identity-card.pdf' },
+            },
+        ]);
+        assert.ok(!JSON.stringify(recorded).includes('identity-card'));
     });
 
     test('an export the user gives up on records nothing', async () => {

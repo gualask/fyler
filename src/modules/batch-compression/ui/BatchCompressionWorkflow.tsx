@@ -1,11 +1,12 @@
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { PdfCacheProvider } from '@/infrastructure/pdfjs';
 import type { BatchCompressionSessionDiagnostics } from '@/shared/contracts/workflow-diagnostics';
 import { useTranslation } from '@/shared/i18n';
+import { ConfirmDialog } from '@/shared/ui';
 import { DragOverlay } from '@/shared/ui/workspace/DragOverlay';
 import { EmptyState } from '@/shared/ui/workspace/EmptyState';
 import { useBatchWorkspace } from '../application';
-import type { BatchWorkspaceState } from '../model';
+import { type BatchWorkspaceState, hasFilesToCompress } from '../model';
 import { BatchCompressionHeader } from './BatchCompressionHeader';
 import { BatchSettingsPanel } from './batch-settings-panel';
 import { BatchSourceList } from './batch-source-list';
@@ -30,6 +31,43 @@ function useBatchDiagnostics(
     }, [onDiagnosticsChange, fileCount, preset, imageOutputMode, jpegQuality, hasDestination]);
 }
 
+/** Asks before the list is dropped, by leaving or by clearing it, while files are still to compress. */
+function useListLoss(state: BatchWorkspaceState, actions: { exit: () => void; clear: () => void }) {
+    const [asking, setAsking] = useState<keyof typeof actions | null>(null);
+    const request = (action: keyof typeof actions) => {
+        if (hasFilesToCompress(state)) setAsking(action);
+        else actions[action]();
+    };
+    return {
+        asking,
+        requestExit: () => request('exit'),
+        requestClear: () => request('clear'),
+        cancel: () => setAsking(null),
+        confirm: () => {
+            setAsking(null);
+            if (asking) actions[asking]();
+        },
+    };
+}
+
+function ListLossDialog({ loss }: { loss: ReturnType<typeof useListLoss> }) {
+    const { t } = useTranslation();
+    if (!loss.asking) return null;
+    const texts =
+        loss.asking === 'exit'
+            ? {
+                  title: t('batch.exit.title'),
+                  description: t('batch.exit.description'),
+                  confirmLabel: t('batch.exit.confirm'),
+              }
+            : {
+                  title: t('fileList.clearConfirmTitle'),
+                  description: t('fileList.clearConfirmBody'),
+                  confirmLabel: t('fileList.clearConfirmOk'),
+              };
+    return <ConfirmDialog {...texts} onCancel={loss.cancel} onConfirm={loss.confirm} />;
+}
+
 function BatchCompressionWorkspace({
     notifications,
     onDiagnosticsChange,
@@ -48,6 +86,7 @@ function BatchCompressionWorkspace({
     const { t } = useTranslation();
     const workspace = useBatchWorkspace(notifications, t);
     const { state, summary } = workspace;
+    const loss = useListLoss(state, { exit: onExit, clear: workspace.clearSources });
     useBatchDiagnostics(state, onDiagnosticsChange);
     const hasImageSources = state.sources.some((source) => source.kind === 'image');
     const completedCount =
@@ -75,7 +114,7 @@ function BatchCompressionWorkspace({
                 busy={workspace.isBusy}
                 renderSettingsMenu={renderSettingsMenu}
                 renderAlwaysOnTopControl={renderAlwaysOnTopControl}
-                onBack={onExit}
+                onBack={loss.requestExit}
                 pendingCount={workspace.pendingCount}
                 sourceCount={state.sources.length}
                 onRun={workspace.run}
@@ -94,7 +133,7 @@ function BatchCompressionWorkspace({
                                 sources={state.sources}
                                 busy={workspace.isBusy}
                                 onAddFiles={workspace.addSources}
-                                onClear={workspace.clearSources}
+                                onClear={loss.requestClear}
                                 onRemove={workspace.removeSource}
                             />
                         </div>
@@ -114,6 +153,7 @@ function BatchCompressionWorkspace({
             <p className="sr-only" aria-live="polite" aria-atomic="true">
                 {liveMessage}
             </p>
+            <ListLossDialog loss={loss} />
             {renderProgressOverlay()}
         </main>
     );

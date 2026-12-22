@@ -1,11 +1,17 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { ProtectedPdfPasswordDialog } from '@/capabilities/document-sources/protected-pdf-password-dialog';
 import { PdfCacheProvider } from '@/infrastructure/pdfjs';
-import { useAddFilesAction, useExportAction, useWorkspace } from '@/modules/merge/application';
+import {
+    useAddFilesAction,
+    useExportAction,
+    useFileDrop,
+    useWorkspace,
+} from '@/modules/merge/application';
 import { presetTakesJpegQuality, useOptimize, WorkspaceStoreProvider } from '@/modules/merge/model';
 import type { MergeSessionDiagnostics } from '@/shared/contracts/workflow-diagnostics';
+import { useTranslation } from '@/shared/i18n';
+import { ConfirmDialog } from '@/shared/ui';
 import type { MergeNotificationsApi } from '../application/notifications.port';
-import { MergeExitDialog } from './MergeExitDialog';
 import { MergeWorkflowOverlays } from './MergeWorkflowOverlays';
 import { useTutorial, useTutorialFilesAddedHandler } from './tutorial';
 import { MainAppView } from './workspace/MainAppView';
@@ -33,7 +39,8 @@ export type MergeWorkflowRuntime = {
     tutorial: TutorialState;
     optimize: OptimizeState;
     isBusy: boolean;
-    handleAddFiles: ReturnType<typeof useAddFilesAction>;
+    isDragOver: boolean;
+    handleAddFiles: () => void;
     exportMerged: ReturnType<typeof useExportAction>;
 };
 
@@ -49,28 +56,26 @@ function useMergeWorkflowRuntime(notifications: MergeNotificationsApi): MergeWor
     const isBusy = notifications.isBusy;
     const tutorial = useTutorial();
     const onFilesAdded = useTutorialFilesAddedHandler({ tutorial });
-    const workspace = useWorkspace({
-        onFilesAdded,
-        onDropError: notifications.showError,
-        onDropImportStart: notifications.beginOpeningFiles,
-        onDropImportReady: notifications.finishOpeningFiles,
-    });
+    const workspace = useWorkspace({ onFilesAdded });
     const optimize = useOptimize();
 
     const exportMerged = useExportAction({
+        files: workspace.files,
         finalPages: workspace.finalPages,
         editsByFile: workspace.editsByFile,
         notifications,
         optimize,
     });
-    const handleAddFiles = useAddFilesAction({ workspace, notifications });
+    const { addPickedFiles, addDroppedFiles } = useAddFilesAction({ workspace, notifications });
+    const isDragOver = useFileDrop(addDroppedFiles);
 
     return {
         workspace,
         tutorial,
         optimize,
         isBusy,
-        handleAddFiles,
+        isDragOver,
+        handleAddFiles: addPickedFiles,
         exportMerged,
     };
 }
@@ -170,7 +175,7 @@ function MergeWorkflowWorkspace({
                 canHelp={!runtime.isBusy && runtime.workspace.files.length > 0}
                 exportMerged={runtime.exportMerged}
                 canExport={!runtime.isBusy && runtime.workspace.finalPages.length > 0}
-                isDragOver={runtime.workspace.isDragOver}
+                isDragOver={runtime.isDragOver}
                 workspace={runtime.workspace}
                 handleAddFiles={runtime.handleAddFiles}
                 optimize={runtime.optimize}
@@ -196,6 +201,7 @@ function MergeWorkflowContent({
     renderProgressOverlay,
     onExit,
 }: MergeWorkflowContentProps) {
+    const { t } = useTranslation();
     const runtime = useMergeWorkflowRuntime(notifications);
     const isTutorialReady = isTutorialReadyForAutoStart(runtime);
     const [showFinalPreview, setShowFinalPreview] = useState(false);
@@ -225,7 +231,13 @@ function MergeWorkflowContent({
                 />
                 <ProtectedPdfPasswordDialog state={runtime.workspace.passwordDialog} />
                 {exit.showExitConfirmation ? (
-                    <MergeExitDialog onCancel={exit.cancelExit} onDiscard={exit.discardAndExit} />
+                    <ConfirmDialog
+                        title={t('taskHome.discardMerge.title')}
+                        description={t('taskHome.discardMerge.description')}
+                        confirmLabel={t('pageComposition.discard.confirm')}
+                        onCancel={exit.cancelExit}
+                        onConfirm={exit.discardAndExit}
+                    />
                 ) : null}
             </main>
         </WorkspaceStoreProvider>

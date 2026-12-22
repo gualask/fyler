@@ -1,3 +1,4 @@
+import type { MergeResult } from '@/modules/merge/model';
 import type {
     MergeOperationProgressPayload,
     PageCompositionOperationProgressPayload,
@@ -8,8 +9,7 @@ import type { AppStatusPayload } from './app-events.types';
 export type StatusState =
     | { kind: 'error'; message: string }
     | { kind: 'toast'; tone: 'success' | 'warning'; message: string }
-    | { kind: 'export-completed' }
-    | { kind: 'export-completed-with-optimization-warning'; count: number }
+    | { kind: 'export-completed'; result: MergeResult | null }
     | { kind: 'import-warning'; payload: AppStatusPayload };
 
 export type LoadingState =
@@ -45,8 +45,7 @@ export type AppNotificationsAction =
           payload: MergeOperationProgressPayload | PageCompositionOperationProgressPayload;
       }
     | { type: 'finish-operation'; operation: 'merge' | 'page-composition'; completed: boolean }
-    | { type: 'show-export-completed' }
-    | { type: 'show-export-completed-with-optimization-warning'; count: number }
+    | { type: 'show-export-completed'; result: MergeResult | null }
     | { type: 'show-toast'; tone: 'success' | 'warning'; message: string };
 
 export const initialAppNotificationsState: AppNotificationsState = {
@@ -64,12 +63,7 @@ function statusForAction(action: AppNotificationsAction): StatusState | null | u
         case 'show-import-warning':
             return { kind: 'import-warning', payload: action.payload };
         case 'show-export-completed':
-            return { kind: 'export-completed' };
-        case 'show-export-completed-with-optimization-warning':
-            return {
-                kind: 'export-completed-with-optimization-warning',
-                count: action.count,
-            };
+            return { kind: 'export-completed', result: action.result };
         case 'show-toast':
             return { kind: 'toast', tone: action.tone, message: action.message };
         default:

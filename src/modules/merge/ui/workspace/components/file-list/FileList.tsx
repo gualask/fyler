@@ -8,7 +8,7 @@ import {
 import { useState } from 'react';
 import type { SourceFile } from '@/capabilities/document-sources';
 import { useTranslation } from '@/shared/i18n';
-import { ClearFilesDialog } from './ClearFilesDialog';
+import { ConfirmDialog } from '@/shared/ui';
 import { FileRow } from './FileRow';
 import { type FileListScrollState, useFileListScroll } from './file-list-scroll.hook';
 
@@ -31,6 +31,7 @@ export function FileList({
     onAddFiles,
     onClearFiles,
 }: Props) {
+    const { t } = useTranslation();
     const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
     const scrollState = useFileListScroll(selectedId, selectedScrollKey);
 
@@ -64,11 +65,15 @@ export function FileList({
                 </div>
             </div>
 
-            <ClearFilesDialog
-                open={isClearConfirmOpen}
-                onClose={closeClearConfirm}
-                onConfirm={confirmClearFiles}
-            />
+            {isClearConfirmOpen ? (
+                <ConfirmDialog
+                    title={t('fileList.clearConfirmTitle')}
+                    description={t('fileList.clearConfirmBody')}
+                    confirmLabel={t('fileList.clearConfirmOk')}
+                    onCancel={closeClearConfirm}
+                    onConfirm={confirmClearFiles}
+                />
+            ) : null}
         </>
     );
 }

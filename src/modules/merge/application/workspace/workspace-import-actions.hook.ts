@@ -1,16 +1,15 @@
 import { useCallback } from 'react';
 import type { OpenFilesResult, SourceFile } from '@/capabilities/document-sources';
+import type { AddFiles } from '../source-import';
 
 export function useWorkspaceImportActions({
     applyFilesAddedUi,
     addSourceFiles,
-    openSourceFiles,
     resolveImportResult,
     handleSessionFilesAdded,
 }: {
     applyFilesAddedUi: (files: Pick<SourceFile, 'id' | 'kind'>[]) => void;
     addSourceFiles: (newFiles: SourceFile[]) => SourceFile[];
-    openSourceFiles: () => Promise<OpenFilesResult>;
     resolveImportResult: (result: OpenFilesResult) => Promise<SourceFile[]>;
     handleSessionFilesAdded: (addedFiles: SourceFile[]) => void;
 }) {
@@ -39,18 +38,16 @@ export function useWorkspaceImportActions({
         [commitImportedFiles, resolveImportResult],
     );
 
-    const addFiles = useCallback(
-        async ({ onImportReady }: { onImportReady?: () => void } = {}) => {
-            const result = await openSourceFiles();
-            onImportReady?.();
+    const addFiles: AddFiles = useCallback(
+        async (openFiles, { onImportReady }) => {
+            const result = await openFiles();
+            // Protected PDFs ask for their password after the progress window closes.
+            onImportReady();
             const addedFiles = await acceptFiles(result);
             return { files: addedFiles, skippedErrors: result.skippedErrors };
         },
-        [acceptFiles, openSourceFiles],
+        [acceptFiles],
     );
 
-    return {
-        acceptFiles,
-        addFiles,
-    };
+    return { addFiles };
 }

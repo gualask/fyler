@@ -1,23 +1,17 @@
 use crate::modules::sources::{DocKind, RegisteredSource, SourceLookup};
-use crate::shared::error::{UserFacingError, UserFacingErrorCode};
+use crate::shared::error::UserFacingErrorCode;
+use crate::shared::raster_compression::unreadable_source_path;
 
 use super::contracts::{
     CompositionOutputFormat, CompositionRegions, ExportRegion, PageCompositionExportRequest,
     PageCompositionResult, PreviewLayoutRequest, PreviewRegionInput, PreviewSource,
     PreviewSourceKind,
 };
-use super::geometry::preview_layout;
+use super::geometry::{preview_layout, source_error};
 use super::pdf_export::compose_pdf;
 use super::ports::PageCompositionOutputWriter;
 use super::progress::{ProgressSink, emit};
 use super::raster_export::compose_jpeg;
-
-fn source_error(file_id: &str, code: UserFacingErrorCode) -> anyhow::Error {
-    anyhow::Error::new(UserFacingError::with_meta(
-        code,
-        serde_json::json!({ "fileId": file_id }),
-    ))
-}
 
 fn resolve_image<R: SourceLookup>(registry: &R, file_id: &str) -> anyhow::Result<RegisteredSource> {
     let source = registry
@@ -103,6 +97,27 @@ fn compose_output(
     }
 }
 
+/// Names the source of the image a composition could not read, when that is why it failed.
+fn explain_failure(
+    error: anyhow::Error,
+    request: &PageCompositionExportRequest,
+    sources: &ResolvedSources,
+) -> anyhow::Error {
+    let regions = [
+        (&sources.top, &request.regions.top),
+        (&sources.bottom, &request.regions.bottom),
+    ];
+    let unreadable = unreadable_source_path(&error).and_then(|path| {
+        regions
+            .into_iter()
+            .find(|(source, _)| source.original_path == path)
+    });
+    match unreadable {
+        Some((_, region)) => source_error(&region.file_id, UserFacingErrorCode::SourceUnreadable),
+        None => error,
+    }
+}
+
 fn write_output(
     writer: &dyn PageCompositionOutputWriter,
     output_path: &str,
@@ -125,7 +140,8 @@ pub(crate) fn export_page_composition<R: SourceLookup>(
     let layout = resolve_layout(registry, &request)?;
     emit(sink, "validating", 20);
     emit(sink, "composing", 35);
-    let output = compose_output(&request, &sources, &layout)?;
+    let output = compose_output(&request, &sources, &layout)
+        .map_err(|error| explain_failure(error, &request, &sources))?;
     emit(sink, "composing", 75);
     emit(sink, "saving", 85);
     write_output(writer, &request.output_path, output)?;

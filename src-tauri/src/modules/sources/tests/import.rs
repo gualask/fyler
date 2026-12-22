@@ -8,6 +8,7 @@ use super::super::application::{
 };
 use super::super::infrastructure::DiskSourceMetadata;
 use super::{files_from_paths, temp_path};
+use crate::shared::raster_compression::test_images;
 
 #[test]
 fn invalid_pdfs_are_skipped_without_failing_the_batch() -> anyhow::Result<()> {
@@ -65,7 +66,7 @@ fn unsupported_files_are_reported_as_skipped_without_failing_the_batch() -> anyh
 }
 
 #[test]
-fn duplicate_paths_already_in_registry_are_ignored_silently() -> anyhow::Result<()> {
+fn a_source_chosen_again_is_reported_instead_of_being_read_twice() -> anyhow::Result<()> {
     let image_path = temp_path("duplicate-image", "png");
     RgbImage::new(1, 1).save(&image_path)?;
 
@@ -73,10 +74,14 @@ fn duplicate_paths_already_in_registry_are_ignored_silently() -> anyhow::Result<
     let first = files_from_paths(vec![image_path.to_string_lossy().to_string()], &registry)?;
     assert_eq!(first.files.len(), 1);
 
-    let second = files_from_paths(vec![image_path.to_string_lossy().to_string()], &registry)?;
+    assert!(first.already_open.is_empty());
+
+    let path = image_path.to_string_lossy().to_string();
+    let second = files_from_paths(vec![path.clone(), path], &registry)?;
     assert!(second.files.is_empty());
     assert!(second.password_required.is_empty());
     assert!(second.skipped.is_empty());
+    assert_eq!(second.already_open, [first.files[0].id.clone()]);
 
     registry.remove_many(
         &first
@@ -113,6 +118,7 @@ fn mixed_batch_keeps_valid_files_and_reports_only_real_skips() -> anyhow::Result
 
     assert_eq!(result.files.len(), 1);
     assert!(result.password_required.is_empty());
+    assert_eq!(result.already_open, [first.files[0].id.clone()]);
     assert_eq!(
         result.files[0].original_path,
         new_path.to_string_lossy().to_string()
@@ -134,6 +140,29 @@ fn mixed_batch_keeps_valid_files_and_reports_only_real_skips() -> anyhow::Result
     let _ = fs::remove_file(existing_path);
     let _ = fs::remove_file(new_path);
     let _ = fs::remove_file(unsupported_path);
+    Ok(())
+}
+
+#[test]
+fn a_tiff_of_several_pages_is_refused_and_one_of_a_single_page_is_not() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let write = |name: &str, images: &[([u8; 3], Option<u32>)]| -> anyhow::Result<String> {
+        let path = directory.path().join(name);
+        fs::write(&path, test_images::tiff_of(images)?)?;
+        Ok(path.to_string_lossy().to_string())
+    };
+    let page = ([255, 0, 0], None);
+    let single = write("single.tif", &[page])?;
+    let several = write("several.tif", &[page, page])?;
+
+    let registry = SourceRegistry::default();
+    let result = files_from_paths(vec![single.clone(), several], &registry)?;
+
+    assert_eq!(result.files.len(), 1);
+    assert_eq!(result.files[0].original_path, single);
+    assert_eq!(result.skipped.len(), 1);
+    assert_eq!(result.skipped[0].name, "several.tif");
+    assert_eq!(result.skipped[0].reason, SkippedFileReason::MultiPageTiff);
     Ok(())
 }
 

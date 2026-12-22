@@ -4,7 +4,7 @@ use lopdf::Document as PdfDoc;
 mod tests;
 
 use super::ProgressSink;
-use super::compose::compose_document;
+use super::compose::{ComposedDocument, compose_document};
 use super::contracts::{ExportItem, MergeRequest, MergeResult, OptimizeOptions};
 use super::progress::emit_progress;
 
@@ -103,11 +103,15 @@ pub(crate) fn export_pdf<R: SourceLookup, S: ProgressSink + ?Sized>(
     }
 
     validate_export_request(&req)?;
-    let mut merged = compose_document(sink, registry, &req)?;
+    let ComposedDocument {
+        document: mut merged,
+        has_signed_sources,
+    } = compose_document(sink, registry, &req)?;
     deduplicate_large_image_streams(&mut merged);
     let optimization_failed_count = maybe_optimize_document(sink, &mut merged, &req)?;
     save_document(sink, writer, &mut merged, &req.output_path)?;
     Ok(MergeResult {
         optimization_failed_count,
+        has_signed_sources,
     })
 }

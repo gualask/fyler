@@ -7,6 +7,7 @@ use super::page_content::{PdfRect, add_page, draw_image};
 use super::policy::decide_image_embed;
 use super::xobject::{EmbeddedImageXObject, PreparedImage};
 use super::{DocumentProfiles, ImageEmbeddingOptions, ImageFit, QuarterTurn};
+use crate::shared::pdf::resolution;
 use crate::shared::raster_compression::with_source_image;
 
 mod passthrough;
@@ -148,7 +149,7 @@ pub(super) fn prepare_positioned_image(
     Ok((image, QuarterTurn::Identity))
 }
 
-/// The size that gives the drawn image the resolution asked for, when that makes it smaller.
+/// The size that gives the drawn image the resolution asked for, when it has clearly more.
 fn resize_to_target_dpi(
     source_width_px: u32,
     source_height_px: u32,
@@ -156,18 +157,7 @@ fn resize_to_target_dpi(
     draw_width_pt: f64,
     draw_height_pt: f64,
 ) -> Option<(u32, u32)> {
-    let target_dpi = optimize.target_dpi?;
-    let desired_width = ((draw_width_pt / 72.0) * f64::from(target_dpi)).round() as i64;
-    let desired_height = ((draw_height_pt / 72.0) * f64::from(target_dpi)).round() as i64;
-    if desired_width <= 0 || desired_height <= 0 {
-        return None;
-    }
-
-    let width = desired_width as u32;
-    let height = desired_height as u32;
-
-    let is_smaller = width <= source_width_px
-        && height <= source_height_px
-        && (width, height) != (source_width_px, source_height_px);
-    is_smaller.then_some((width, height))
+    let size = (source_width_px, source_height_px);
+    let effective_dpi = resolution::effective_dpi(size, (draw_width_pt, draw_height_pt))?;
+    resolution::reduced_size(size, effective_dpi, optimize.target_dpi?)
 }

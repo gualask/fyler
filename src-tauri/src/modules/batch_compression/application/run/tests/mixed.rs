@@ -1,12 +1,13 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use super::support::*;
 use super::*;
 
 #[derive(Default)]
-struct CollectedProgress(std::sync::Mutex<Vec<String>>);
+struct CollectedProgress(Mutex<Vec<String>>);
 
 impl BatchProgressSink for CollectedProgress {
     fn file_completed(
@@ -98,11 +99,26 @@ fn signed_pdf_is_skipped_without_stopping_a_mixed_batch() {
     assert_eq!(result.files[2].status, BatchFileStatus::Compressed);
 }
 
-/// Tells how many sources were being read at the same time.
+/// Tells how many sources were being read at the same time. A read waits for a second one for as
+/// long as `patience` says.
 struct WatchedReads {
     files: MemoryFileSystem,
-    running: AtomicUsize,
+    patience: Duration,
+    running: Mutex<usize>,
+    started: Condvar,
     most: AtomicUsize,
+}
+
+impl WatchedReads {
+    fn new(files: MemoryFileSystem, patience: Duration) -> Self {
+        Self {
+            files,
+            patience,
+            running: Mutex::new(0),
+            started: Condvar::new(),
+            most: AtomicUsize::new(0),
+        }
+    }
 }
 
 impl BatchFileSystem for WatchedReads {
@@ -114,15 +130,27 @@ impl BatchFileSystem for WatchedReads {
         self.files.exists(path)
     }
 
+    fn source_size(&self, path: &Path) -> Result<u64, SourceReadError> {
+        self.files.source_size(path)
+    }
+
     fn read_prefix(&self, path: &Path, max_bytes: usize) -> anyhow::Result<Vec<u8>> {
         self.files.read_prefix(path, max_bytes)
     }
 
     fn read_limited(&self, path: &Path, max_bytes: u64) -> Result<Vec<u8>, SourceReadError> {
-        let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
-        self.most.fetch_max(running, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(20));
-        self.running.fetch_sub(1, Ordering::SeqCst);
+        let mut running = self.running.lock().unwrap();
+        *running += 1;
+        self.most.fetch_max(*running, Ordering::SeqCst);
+        self.started.notify_all();
+        let (mut running, _) = self
+            .started
+            .wait_timeout_while(running, self.patience, |_| {
+                self.most.load(Ordering::SeqCst) < 2
+            })
+            .unwrap();
+        *running -= 1;
+        drop(running);
         self.files.read_limited(path, max_bytes)
     }
 
@@ -135,22 +163,12 @@ impl BatchFileSystem for WatchedReads {
     }
 }
 
-#[test]
-fn an_image_is_read_only_when_its_turn_to_be_decoded_comes() {
-    let names = ["one", "two", "three", "four"];
-    let paths = names.map(|name| format!("source/{name}.png"));
-    let files = MemoryFileSystem::with_destination("destination");
-    for (seed, path) in (0..).zip(&paths) {
-        files.put(path, png(seed));
-    }
-    let filesystem = WatchedReads {
-        files,
-        running: AtomicUsize::new(0),
-        most: AtomicUsize::new(0),
-    };
-    let sources: Vec<_> = names
-        .into_iter()
-        .zip(paths.iter().map(String::as_str))
+/// How many sources were read at once at most, in a run over all of `paths` that must succeed.
+fn most_read_together(files: MemoryFileSystem, paths: &[String], patience: Duration) -> usize {
+    let filesystem = WatchedReads::new(files, patience);
+    let sources: Vec<_> = paths
+        .iter()
+        .map(|path| (path.as_str(), path.as_str()))
         .collect();
 
     let result = compress_batch(
@@ -160,11 +178,67 @@ fn an_image_is_read_only_when_its_turn_to_be_decoded_comes() {
     )
     .unwrap();
 
-    assert!(
-        result
-            .files
-            .iter()
-            .all(|file| file.failure_reason.is_none())
-    );
-    assert_eq!(filesystem.most.into_inner(), 1);
+    assert_eq!(result.files.len(), paths.len());
+    for (file, path) in result.files.iter().zip(paths) {
+        assert_eq!(&file.source_id, path);
+        assert_eq!(file.failure_reason, None, "{path}");
+    }
+    filesystem.most.into_inner()
+}
+
+const A_MOMENT: Duration = Duration::from_millis(20);
+const LONG_ENOUGH: Duration = Duration::from_secs(10);
+
+#[test]
+fn an_image_is_read_only_when_its_turn_to_be_decoded_comes() {
+    let paths = ["one", "two", "three", "four"].map(|name| format!("source/{name}.png"));
+    let files = MemoryFileSystem::with_destination("destination");
+    for (seed, path) in (0..).zip(&paths) {
+        files.put(path, png(seed));
+    }
+
+    assert_eq!(most_read_together(files, &paths, A_MOMENT), 1);
+}
+
+#[test]
+fn pdfs_are_compressed_together_only_when_they_fit_in_the_limit_of_one() {
+    const MIB: u64 = 1024 * 1024;
+    for (size, patience, expected) in [(256 * MIB, LONG_ENOUGH, 2), (257 * MIB, A_MOMENT, 1)] {
+        let paths = ["one", "two", "three", "four"].map(|name| format!("source/{name}.pdf"));
+        let files = MemoryFileSystem::with_destination("destination");
+        for path in &paths {
+            files.put(path, pdf_with_images(3));
+            files.report_size(path, size);
+        }
+
+        assert_eq!(
+            most_read_together(files, &paths, patience),
+            expected,
+            "{size} bytes each"
+        );
+    }
+}
+
+#[test]
+fn a_pdf_says_how_many_of_its_images_could_not_be_optimized() {
+    let filesystem = MemoryFileSystem::with_destination("destination");
+    filesystem.put("source/damaged.pdf", pdf_with_damaged_images(2));
+    filesystem.put("source/sound.pdf", pdf_with_images(2));
+
+    let result = compress_batch(
+        &BatchCompressionSession::default(),
+        &filesystem,
+        request(
+            &[
+                ("damaged", "source/damaged.pdf"),
+                ("sound", "source/sound.pdf"),
+            ],
+            StandaloneImageOutputMode::ConvertToJpeg,
+        ),
+    )
+    .unwrap();
+
+    assert_eq!(result.files[0].images_not_optimized, Some(2));
+    assert!(result.files[0].output_path.is_some());
+    assert_eq!(result.files[1].images_not_optimized, None);
 }

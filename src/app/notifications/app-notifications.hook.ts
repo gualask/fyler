@@ -7,6 +7,7 @@ import {
     useRef,
 } from 'react';
 
+import type { MergeResult } from '@/modules/merge/model';
 import type {
     MergeOperationProgressPayload,
     MergeProgressPhase,
@@ -24,14 +25,15 @@ import {
     type OperationProgressState,
     type StatusState,
 } from './app-notifications.reducer';
-import type {
-    AppStatusTone,
-    AppToastTone,
-    NotificationsApi,
-    ProgressCompletion,
-} from './app-notifications.types';
+import type { AppToastTone, NotificationsApi, ProgressCompletion } from './app-notifications.types';
 import { useGlobalErrorHandlers } from './global-error-handlers.hook';
-import { formatImportWarning, formatUserFacingError } from './notification-messages';
+import {
+    exportCompletedNotice,
+    formatImportWarning,
+    formatUserFacingError,
+    type StatusNotice,
+    statusDurationMs,
+} from './notification-messages';
 import { useTauriNotificationEvents } from './tauri-notification-events.hook';
 
 type AppNotificationsDispatch = Dispatch<AppNotificationsAction>;
@@ -52,12 +54,17 @@ const PAGE_COMPOSITION_PROGRESS_TRANSLATION_KEYS = {
     saving: 'pageComposition.progress.saving',
 } as const satisfies Record<PageCompositionProgressPhase, TranslationKey>;
 
-function useStatusAutoClear(status: StatusState | null, dispatch: AppNotificationsDispatch) {
+function useStatusAutoClear(
+    status: StatusState | null,
+    message: string,
+    dispatch: AppNotificationsDispatch,
+) {
+    const duration = statusDurationMs(message);
     useEffect(() => {
         if (!status) return;
-        const timeoutId = window.setTimeout(() => dispatch({ type: 'clear-status' }), 4000);
+        const timeoutId = window.setTimeout(() => dispatch({ type: 'clear-status' }), duration);
         return () => window.clearTimeout(timeoutId);
-    }, [dispatch, status]);
+    }, [dispatch, duration, status]);
 }
 
 function useNotificationEventHandlers(
@@ -164,13 +171,9 @@ function useNotificationActions(
         [endOperation],
     );
 
-    const showExportCompleted = useCallback(() => {
-        dispatch({ type: 'show-export-completed' });
-    }, [dispatch]);
-
-    const showExportCompletedWithOptimizationWarning = useCallback(
-        (count: number) => {
-            dispatch({ type: 'show-export-completed-with-optimization-warning', count });
+    const showExportCompleted = useCallback(
+        (result: MergeResult | null = null) => {
+            dispatch({ type: 'show-export-completed', result });
         },
         [dispatch],
     );
@@ -203,38 +206,30 @@ function useNotificationActions(
         completePageComposition,
         finishPageComposition,
         showExportCompleted,
-        showExportCompletedWithOptimizationWarning,
         showError,
         showToast,
     };
 }
 
-function statusMessageFor(
+function statusNoticeFor(
     status: StatusState | null,
     t: Translate,
     tp: TranslatePlural,
-): string | null {
+): StatusNotice | null {
     if (!status) return null;
     switch (status.kind) {
         case 'error':
-            return t('status.errorPrefix', { message: status.message });
+            return {
+                message: t('status.errorPrefix', { message: status.message }),
+                tone: 'error',
+            };
         case 'toast':
-            return status.message;
+            return { message: status.message, tone: status.tone };
         case 'export-completed':
-            return t('status.exportCompleted');
-        case 'export-completed-with-optimization-warning':
-            return tp('status.optimizationWarning', status.count);
+            return exportCompletedNotice(status.result, t, tp);
         case 'import-warning':
-            return formatImportWarning(status.payload, tp);
+            return { message: formatImportWarning(status.payload, tp), tone: 'warning' };
     }
-}
-
-function statusToneFor(status: StatusState | null): AppStatusTone | null {
-    if (!status) return null;
-    if (status.kind === 'error') return 'error';
-    if (status.kind === 'toast') return status.tone;
-    if (status.kind === 'export-completed') return 'success';
-    return 'warning';
 }
 
 function loadingMessageFor(loading: LoadingState | null, t: Translate): string | null {
@@ -293,13 +288,14 @@ export function useAppNotifications(): NotificationsApi {
     const loadingOwnerRef = useRef<LoadingOwner | null>(loading?.kind ?? null);
     loadingOwnerRef.current = loading?.kind ?? null;
 
-    useStatusAutoClear(status, dispatch);
+    const notice = statusNoticeFor(status, t, tp);
+    useStatusAutoClear(status, notice?.message ?? '', dispatch);
     useNotificationEventHandlers(dispatch, loadingOwnerRef);
     const actions = useNotificationActions(dispatch, loadingOwnerRef, t);
 
     return {
-        statusMessage: statusMessageFor(status, t, tp),
-        statusTone: statusToneFor(status),
+        statusMessage: notice?.message ?? null,
+        statusTone: notice?.tone ?? null,
         isBusy: loading !== null,
         loadingMessage: loadingMessageFor(loading, t),
         loadingProgress: loadingProgressFor(loading),

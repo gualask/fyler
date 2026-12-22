@@ -1,6 +1,10 @@
 use serde::{Deserialize, Serialize};
 
-use crate::modules::batch_compression::application::image::StandaloneImageOutputMode;
+use crate::modules::batch_compression::application::image::{
+    StandaloneImageOutputMode, UnsupportedImageReason,
+};
+use crate::modules::batch_compression::application::pdf::PdfSkipReason;
+use crate::modules::batch_compression::application::ports::SourceReadError;
 use crate::shared::raster_compression::CompressionPreset;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,9 +57,27 @@ pub(crate) enum BatchFileStatus {
 #[serde(rename_all = "camelCase")]
 pub(crate) enum BatchSkipReason {
     UnsupportedFormat,
-    AnimatedWebP,
+    AnimatedImage,
     ProtectedPdf,
     DigitallySignedPdf,
+}
+
+impl From<PdfSkipReason> for BatchSkipReason {
+    fn from(reason: PdfSkipReason) -> Self {
+        match reason {
+            PdfSkipReason::Protected => Self::ProtectedPdf,
+            PdfSkipReason::DigitallySigned => Self::DigitallySignedPdf,
+        }
+    }
+}
+
+impl From<UnsupportedImageReason> for BatchSkipReason {
+    fn from(reason: UnsupportedImageReason) -> Self {
+        match reason {
+            UnsupportedImageReason::UnsupportedFormat => Self::UnsupportedFormat,
+            UnsupportedImageReason::AnimatedImage => Self::AnimatedImage,
+        }
+    }
 }
 
 /// Why a file failed, as a stable name: the frontend owns the text shown for each.
@@ -66,6 +88,24 @@ pub(crate) enum BatchFailureReason {
     SourceTooLarge,
     OutputNotWritten,
     CompressionFailed,
+}
+
+impl From<SourceReadError> for BatchFailureReason {
+    fn from(error: SourceReadError) -> Self {
+        match error {
+            SourceReadError::TooLarge => Self::SourceTooLarge,
+            SourceReadError::Unreadable => Self::SourceUnreadable,
+        }
+    }
+}
+
+/// Why a file will have no output, when its selection already tells: a run is not asked for it.
+/// It goes out by the name of the reason, whichever of the two it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub(crate) enum SelectionRefusal {
+    Skip(BatchSkipReason),
+    Failure(BatchFailureReason),
 }
 
 /// What a run did with one file. A value the file does not have is left out of the message: the
@@ -92,6 +132,9 @@ pub(crate) struct BatchFileResult {
     pub output_dimensions: Option<PixelDimensions>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_count: Option<u32>,
+    /// How many images of a PDF should have been optimized and could not be.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub images_not_optimized: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -102,7 +145,9 @@ pub(crate) struct BatchCompressionResult {
 
 #[cfg(test)]
 mod tests {
-    use super::{BatchFailureReason, BatchFileResult, BatchFileStatus};
+    use super::{
+        BatchFailureReason, BatchFileResult, BatchFileStatus, BatchSkipReason, SelectionRefusal,
+    };
 
     #[test]
     fn a_file_with_no_output_goes_out_without_the_values_it_lacks() {
@@ -118,6 +163,7 @@ mod tests {
             original_dimensions: None,
             output_dimensions: None,
             page_count: None,
+            images_not_optimized: None,
         };
 
         assert_eq!(
@@ -142,6 +188,24 @@ mod tests {
 
         for (reason, expected) in cases {
             assert_eq!(serde_json::to_value(reason).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn a_refusal_goes_out_by_the_name_of_its_reason_alone() {
+        let cases = [
+            (
+                SelectionRefusal::Skip(BatchSkipReason::AnimatedImage),
+                "animatedImage",
+            ),
+            (
+                SelectionRefusal::Failure(BatchFailureReason::SourceTooLarge),
+                "sourceTooLarge",
+            ),
+        ];
+
+        for (refusal, expected) in cases {
+            assert_eq!(serde_json::to_value(refusal).unwrap(), expected);
         }
     }
 }

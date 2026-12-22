@@ -1,6 +1,14 @@
+//! Digital signatures, which hold only for the exact file that was signed.
+//!
+//! What a workflow does about them depends on its output. Batch compression gives back the same
+//! document, smaller: it leaves a signed one alone, since the copy would pass for the original with
+//! a signature that no longer holds. Create-a-PDF makes a new document: it takes the pages of a
+//! signed one, and says that the signatures do not follow them. Front/back documents show a picture
+//! of a page, which nobody takes for the signed file.
+
 use lopdf::{Dictionary, Document, Object};
 
-pub(super) fn contains_digital_signature(document: &Document) -> bool {
+pub(crate) fn contains_digital_signature(document: &Document) -> bool {
     document.objects.values().any(object_contains_signature)
 }
 

@@ -22,13 +22,23 @@ export function summarizeResults(results: BatchFileResult[]): BatchSummary {
     return summary;
 }
 
-/** Sums up the results that still hold for the current settings. */
-export function currentSummary({ sources, settings }: BatchWorkspaceState): BatchSummary {
-    return summarizeResults(
-        sources.flatMap((source) =>
-            source.result && source.completedFingerprint === settingsFingerprint(source, settings)
-                ? [source.result]
-                : [],
-        ),
+/**
+ * Sums up the results that still hold for the current settings. The files refused when they were
+ * selected count as skipped beside them, not by themselves: alone they are no outcome of a run.
+ */
+export function currentSummary({
+    sources,
+    settings,
+    isRunning,
+}: BatchWorkspaceState): BatchSummary {
+    const results = sources.flatMap((source) =>
+        source.result && source.completedFingerprint === settingsFingerprint(source, settings)
+            ? [source.result]
+            : [],
     );
+    const summary = summarizeResults(results);
+    if (isRunning || results.length > 0) {
+        summary.skipped += sources.filter((source) => source.refusal).length;
+    }
+    return summary;
 }

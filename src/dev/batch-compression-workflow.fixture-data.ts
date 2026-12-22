@@ -6,6 +6,7 @@ import {
     createBatchSources,
     DEFAULT_BATCH_SETTINGS,
     type PickedBatchSource,
+    runnableSources,
 } from '@/modules/batch-compression/model';
 import heroUrl from './assets/hero.png';
 import landscapeUrl from './assets/landscape.jpg';
@@ -35,15 +36,23 @@ export const PICKED_SOURCES: PickedBatchSource[] = [
     },
     {
         path: landscapeUrl,
-        name: 'animated-preview.webp',
+        name: 'landscape.webp',
         originalBytes: 101_507,
         originalDimensions: { width: 400, height: 640 },
     },
 ];
 
-function createFixtureSources(): BatchSource[] {
+/** The picked files, the last of which is refused as soon as it is selected when there are issues. */
+function createFixtureSources(issues: boolean): BatchSource[] {
     let nextId = 0;
-    return createBatchSources(PICKED_SOURCES, new Set(), () => `fixture-batch-${++nextId}`);
+    const picked = issues
+        ? PICKED_SOURCES.with(-1, {
+              ...PICKED_SOURCES[PICKED_SOURCES.length - 1],
+              name: 'animated-preview.webp',
+              refusal: 'animatedImage',
+          })
+        : PICKED_SOURCES;
+    return createBatchSources(picked, new Set(), () => `fixture-batch-${++nextId}`);
 }
 
 function successfulResult(source: BatchSource, index: number): BatchFileResult {
@@ -73,22 +82,15 @@ export function fixtureResults(sources: BatchSource[], issues: boolean): BatchFi
                 originalBytes: source.pickedOriginalBytes,
             };
         }
-        if (issues && index === 3) {
-            return {
-                sourceId: source.id,
-                sourcePath: source.path,
-                status: 'skipped',
-                skipReason: 'animatedWebP',
-                originalBytes: source.pickedOriginalBytes,
-            };
-        }
-        return successfulResult(source, index);
+        const result = successfulResult(source, index);
+        return issues && source.kind === 'pdf' ? { ...result, imagesNotOptimized: 2 } : result;
     });
 }
 
 export function initialBatchState(search: string): BatchWorkspaceState {
     const scenario = new URLSearchParams(search).get('state') ?? 'completed';
-    const sources = scenario === 'empty' ? [] : createFixtureSources();
+    const issues = scenario === 'issues';
+    const sources = scenario === 'empty' ? [] : createFixtureSources(issues);
     let state: BatchWorkspaceState = {
         sources,
         settings: { ...DEFAULT_BATCH_SETTINGS },
@@ -99,7 +101,7 @@ export function initialBatchState(search: string): BatchWorkspaceState {
 
     if (scenario === 'empty' || scenario === 'ready') return state;
 
-    const results = fixtureResults(sources, scenario === 'issues');
+    const results = fixtureResults(runnableSources(state), issues);
     if (scenario === 'running') {
         state = batchWorkspaceReducer(state, {
             type: 'runStarted',

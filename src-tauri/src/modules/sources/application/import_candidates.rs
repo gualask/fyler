@@ -1,5 +1,5 @@
 use crate::shared::pdf::metadata::{count_pages, is_password_required_error};
-use crate::shared::raster_compression::generate_image_preview;
+use crate::shared::raster_compression::{generate_image_preview, is_multi_page_tiff};
 
 use super::contracts::{
     DocKind, PasswordProtectedFile, SkippedFile, SkippedFileReason, SourceFile,
@@ -83,6 +83,10 @@ fn candidate_page_count(
     pdf_page_count_or_password(path, name, byte_size)
 }
 
+/// The preview of an image that can be used whole.
+///
+/// An animation is used too, for its first picture: it stands for the rest. The first page of a
+/// document does not, so a TIFF of several pages is refused instead of losing them in silence.
 fn image_preview_for_candidate(
     path: &str,
     name: &str,
@@ -90,6 +94,13 @@ fn image_preview_for_candidate(
 ) -> Result<Option<ImagePreviewBytes>, SkippedFile> {
     if kind != DocKind::Image {
         return Ok(None);
+    }
+    if is_multi_page_tiff(path).map_err(|error| read_error(name, error))? {
+        return Err(skipped_file(
+            name.to_string(),
+            SkippedFileReason::MultiPageTiff,
+            None,
+        ));
     }
 
     generate_image_preview(path, WORKSPACE_IMAGE_PREVIEW_LONG_SIDE)

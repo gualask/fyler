@@ -1,9 +1,11 @@
 use super::generic::load_generic_source_image;
 use super::{
-    SourceImageFormat, enter_image_decode, image_decode_limits, source_format,
+    SourceImageFormat, enter_image_decode, image_decode_limits, is_multi_page_tiff, source_format,
     source_image_dimensions, source_image_format, with_source_image,
 };
-use crate::shared::raster_compression::{ColorProfile, JpegColor, encode_jpeg};
+use crate::shared::raster_compression::{
+    ColorProfile, JpegColor, encode_jpeg, generate_image_preview, test_images,
+};
 use anyhow::Context;
 use image::{
     DynamicImage, GenericImageView, GrayImage, ImageEncoder, ImageFormat, ImageReader, RgbImage,
@@ -315,5 +317,67 @@ fn a_png_profile_that_inflates_over_the_limit_is_left_out() -> anyhow::Result<()
         let stored = descriptor.stored_profile.as_ref();
         assert_eq!(stored.map(ColorProfile::icc), expected);
     }
+    Ok(())
+}
+
+const RED: [u8; 3] = [255, 0, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
+
+#[test]
+fn an_animated_image_gives_its_first_picture_in_every_format() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    for (name, bytes) in [
+        ("animated.gif", test_images::animated_gif(&[RED, BLUE])?),
+        ("animated.png", test_images::animated_png(&[RED, BLUE])?),
+        ("animated.webp", test_images::animated_webp(&[RED, BLUE])?),
+    ] {
+        let path = directory.path().join(name);
+        std::fs::write(&path, bytes)?;
+        let path = path.to_string_lossy();
+
+        with_source_image(
+            &path,
+            |_, _| None,
+            |image, descriptor| {
+                assert_eq!((descriptor.width, descriptor.height), (8, 8), "{name}");
+                let picture = image.to_rgb8();
+                assert_eq!(picture.dimensions(), (8, 8), "{name}");
+                assert!(picture.pixels().all(|pixel| pixel.0 == RED), "{name}");
+                Ok(())
+            },
+        )?;
+        let preview = generate_image_preview(&path, 4)?;
+        let preview = image::load_from_memory(&preview)?.to_rgb8();
+        assert_eq!(preview.dimensions(), (4, 4), "{name}");
+        let [red, _, blue] = preview.get_pixel(1, 1).0;
+        assert!(red > 200 && blue < 50, "{name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn only_a_tiff_with_other_pages_is_a_document_of_several_pages() -> anyhow::Result<()> {
+    const THUMBNAIL: Option<u32> = Some(0b001);
+    const PAGE: Option<u32> = Some(0b010);
+    const MASK: Option<u32> = Some(0b100);
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("scan.tif");
+    let path = path.to_string_lossy();
+
+    for (images, expected) in [
+        (vec![(RED, None)], false),
+        (vec![(RED, PAGE)], false),
+        (vec![(RED, None), (BLUE, THUMBNAIL)], false),
+        (vec![(RED, None), (BLUE, MASK)], false),
+        (vec![(RED, None), (BLUE, None)], true),
+        (vec![(RED, PAGE), (BLUE, PAGE)], true),
+        (vec![(RED, None), (BLUE, THUMBNAIL), (BLUE, PAGE)], true),
+    ] {
+        std::fs::write(&*path, test_images::tiff_of(&images)?)?;
+        assert_eq!(is_multi_page_tiff(&path)?, expected, "{images:?}");
+    }
+
+    std::fs::write(&*path, test_images::animated_gif(&[RED, BLUE])?)?;
+    assert!(!is_multi_page_tiff(&path)?);
     Ok(())
 }

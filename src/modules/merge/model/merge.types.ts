@@ -43,4 +43,6 @@ export type MergeRequest = {
 
 export type MergeResult = {
     optimizationFailedCount: number;
+    /** Whether some pages come from a digitally signed PDF, whose signatures do not hold here. */
+    hasSignedSources: boolean;
 };

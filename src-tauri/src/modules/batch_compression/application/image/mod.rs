@@ -2,14 +2,14 @@
 
 mod profile;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use image::{DynamicImage, ImageFormat};
 use serde::{Deserialize, Serialize};
 
 use crate::shared::raster_compression::{
     AUTOMATIC_LOSSY_QUALITY, ColorProfile, CompressionPreset, DecodeEntry, Raster,
     SourceImageDescriptor, encode_bmp, encode_jpeg_file, encode_png, encode_webp, flatten_to_rgb,
-    should_keep_original, with_source_image_bytes,
+    is_animated_image, is_image_too_large, should_keep_original, with_source_image_bytes,
 };
 
 use profile::{ResolvedStandaloneProfile, resolve_standalone_profile};
@@ -44,7 +44,8 @@ struct FormatNames {
 }
 
 impl RasterFileFormat {
-    /// The image formats batch compression takes.
+    /// The image formats batch compression takes: the ones it can also write, since an output may
+    /// keep the format of its source. The other workflows only read an image, so they take more.
     const ALL: [Self; 4] = [Self::Jpeg, Self::Png, Self::WebP, Self::Bmp];
 
     /// The one place that says how a format is named. The file picker, the format a name claims,
@@ -110,10 +111,7 @@ impl RasterFileFormat {
 
     /// The format a file really holds, read from its leading bytes rather than its name.
     pub(crate) fn from_content(bytes: &[u8]) -> Option<Self> {
-        detect_supported_format(bytes)
-            .ok()
-            .flatten()
-            .map(|(_, format)| format)
+        image::guess_format(bytes).ok().and_then(Self::from_decoder)
     }
 }
 
@@ -137,15 +135,38 @@ pub(crate) struct StandaloneImageOutput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UnsupportedImageReason {
     UnsupportedFormat,
-    AnimatedWebP,
+    /// An output would keep only the first picture. The other workflows make a page of an image,
+    /// which can show no more than that one.
+    AnimatedImage,
 }
 
 #[derive(Debug)]
 pub(crate) enum StandaloneImageResult {
     Compressed(StandaloneImageOutput),
     AlreadyOptimized(StandaloneImageOutput),
-    Unsupported { reason: UnsupportedImageReason },
+    Unsupported {
+        reason: UnsupportedImageReason,
+    },
+    /// The image is over a limit of what is decoded.
+    TooLarge,
     Failed,
+}
+
+/// The format of an image that has an output, or why it has none. The selection of a file and its
+/// run both ask here, each with its own way to read the image.
+///
+/// `content` needs only the first [`RASTER_SIGNATURE_BYTES`] of the file.
+pub(crate) fn admit_image(
+    content: &[u8],
+    is_animated: impl FnOnce(ImageFormat) -> Result<bool>,
+) -> Result<Result<RasterFileFormat, UnsupportedImageReason>> {
+    let Some(format) = RasterFileFormat::from_content(content) else {
+        return Ok(Err(UnsupportedImageReason::UnsupportedFormat));
+    };
+    if is_animated(format.decoder())? {
+        return Ok(Err(UnsupportedImageReason::AnimatedImage));
+    }
+    Ok(Ok(format))
 }
 
 /// Compresses a source read in the turn that `entry` holds.
@@ -153,7 +174,13 @@ pub(crate) fn compress_standalone_image(
     entry: DecodeEntry<'static>,
     request: StandaloneImageRequest<'_>,
 ) -> StandaloneImageResult {
-    compress(entry, request).unwrap_or(StandaloneImageResult::Failed)
+    compress(entry, request).unwrap_or_else(|error| {
+        if is_image_too_large(&error) {
+            StandaloneImageResult::TooLarge
+        } else {
+            StandaloneImageResult::Failed
+        }
+    })
 }
 
 fn compress(
@@ -163,22 +190,16 @@ fn compress(
     let Some(profile) = resolve_standalone_profile(request.preset, request.jpeg_quality) else {
         anyhow::bail!("Original is not a standalone batch compression preset");
     };
-    let Some((image_format, source_format)) = detect_supported_format(request.source_bytes)? else {
-        return Ok(StandaloneImageResult::Unsupported {
-            reason: UnsupportedImageReason::UnsupportedFormat,
-        });
+    let is_animated = |format| is_animated_image(request.source_bytes, format);
+    let source_format = match admit_image(request.source_bytes, is_animated)? {
+        Ok(format) => format,
+        Err(reason) => return Ok(StandaloneImageResult::Unsupported { reason }),
     };
-
-    if source_format == RasterFileFormat::WebP && is_animated_webp(request.source_bytes)? {
-        return Ok(StandaloneImageResult::Unsupported {
-            reason: UnsupportedImageReason::AnimatedWebP,
-        });
-    }
 
     with_source_image_bytes(
         entry,
         request.source_bytes,
-        image_format,
+        source_format.decoder(),
         |width, height| Some(profile.target_dimensions(width, height)),
         |image, descriptor| compress_decoded(&request, profile, source_format, image, &descriptor),
     )
@@ -219,21 +240,6 @@ fn compress_decoded(
         original_dimensions,
         output_dimensions,
     }))
-}
-
-fn is_animated_webp(bytes: &[u8]) -> Result<bool> {
-    let info = webpx::ImageInfo::from_webp(bytes)
-        .map_err(|error| anyhow::anyhow!("failed to inspect WebP: {error}"))?;
-    Ok(info.has_animation)
-}
-
-fn detect_supported_format(bytes: &[u8]) -> Result<Option<(ImageFormat, RasterFileFormat)>> {
-    let format = match image::guess_format(bytes) {
-        Ok(format) => format,
-        Err(image::ImageError::Unsupported(_)) => return Ok(None),
-        Err(error) => return Err(error).context("failed to detect image format"),
-    };
-    Ok(RasterFileFormat::from_decoder(format).map(|supported| (format, supported)))
 }
 
 /// The format a source comes out in: the one decision behind output names and settings.

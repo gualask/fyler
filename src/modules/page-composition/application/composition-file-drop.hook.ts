@@ -1,10 +1,10 @@
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useState } from 'react';
 
 import type {
     DocumentSourcesPort,
-    FileDragEvent,
     FileDragPosition,
 } from '@/capabilities/document-sources/source.port';
+import { useFileDrag } from '@/shared/ui';
 import type { CompositionRegionKey } from '../model';
 
 function regionAtPosition(
@@ -38,34 +38,24 @@ export function useCompositionFileDrop({
     onDrop: (region: CompositionRegionKey, paths: string[]) => void;
 }) {
     const [dragRegion, setDragRegion] = useState<CompositionRegionKey | null>(null);
-    const onDropRef = useRef(onDrop);
-    const enabledRef = useRef(enabled);
-    useLayoutEffect(() => {
-        onDropRef.current = onDrop;
-        enabledRef.current = enabled;
-    });
 
     useEffect(() => {
         if (!enabled) setDragRegion(null);
     }, [enabled]);
 
-    const handleFileDrag = useCallback(
-        (event: FileDragEvent) => {
-            if (event.type === 'leave' || !enabledRef.current) {
-                setDragRegion(null);
-                return;
-            }
-            const region = regionAtPosition(event.position, regionRefs);
-            if (event.type !== 'drop') {
-                setDragRegion(region);
-                return;
-            }
+    useFileDrag(listen, (event) => {
+        if (event.type === 'leave' || !enabled) {
             setDragRegion(null);
-            if (region && event.paths.length > 0) onDropRef.current(region, event.paths);
-        },
-        [regionRefs],
-    );
+            return;
+        }
+        const region = regionAtPosition(event.position, regionRefs);
+        if (event.type !== 'drop') {
+            setDragRegion(region);
+            return;
+        }
+        setDragRegion(null);
+        if (region && event.paths.length > 0) onDrop(region, event.paths);
+    });
 
-    useEffect(() => listen(handleFileDrag), [handleFileDrag, listen]);
     return dragRegion;
 }

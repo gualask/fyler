@@ -3,6 +3,7 @@ import { ProtectedPdfPasswordDialog } from '@/capabilities/document-sources/prot
 import { PdfCacheProvider } from '@/infrastructure/pdfjs';
 import type { PageCompositionSessionDiagnostics } from '@/shared/contracts/workflow-diagnostics';
 import { useTranslation } from '@/shared/i18n';
+import { ConfirmDialog } from '@/shared/ui';
 import {
     type PageCompositionNotifications,
     useCompositionExit,
@@ -13,7 +14,6 @@ import {
     usePageCompositionSourceAcquisition,
 } from '../application';
 import type { CompositionRegionKey, PageComposition } from '../model';
-import { DiscardCompositionDialog } from './CompositionDialogs';
 import { CompositionPreview } from './CompositionPreview';
 import { CompositionSettingsPanel } from './CompositionSettingsPanel';
 import { PageCompositionHeader } from './PageCompositionHeader';
@@ -130,6 +130,7 @@ function WorkflowDialogs({
     onCancelDiscard: () => void;
     onDiscard: () => void;
 }) {
+    const { t } = useTranslation();
     return (
         <>
             {picker ? (
@@ -141,7 +142,13 @@ function WorkflowDialogs({
             ) : null}
             <ProtectedPdfPasswordDialog state={passwordDialog} />
             {discardOpen ? (
-                <DiscardCompositionDialog onCancel={onCancelDiscard} onDiscard={onDiscard} />
+                <ConfirmDialog
+                    title={t('pageComposition.discard.title')}
+                    description={t('pageComposition.discard.description')}
+                    confirmLabel={t('pageComposition.discard.confirm')}
+                    onCancel={onCancelDiscard}
+                    onConfirm={onDiscard}
+                />
             ) : null}
         </>
     );
@@ -183,7 +190,6 @@ function PageCompositionWorkflowContent({
             releaseFiles,
             focusRegion,
             setStatus,
-            dropDisabled: exit.discardOpen,
         });
     return (
         <div

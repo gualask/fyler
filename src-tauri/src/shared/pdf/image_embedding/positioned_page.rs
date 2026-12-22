@@ -128,6 +128,31 @@ mod tests {
     }
 
     #[test]
+    fn positioned_image_a_little_over_its_target_dpi_keeps_its_pixels() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let options = ImageEmbeddingOptions {
+            preset: crate::shared::raster_compression::CompressionPreset::Light,
+            jpeg_quality: None,
+            target_dpi: Some(220),
+        };
+        // Drawn five inches wide.
+        for (width, expected) in [(1220, 1220), (1230, 1100)] {
+            let path = folder.path().join(format!("{width}.jpg"));
+            image::RgbImage::from_pixel(width, width, image::Rgb([60, 90, 120])).save(&path)?;
+            let (image, _) = prepare_positioned_image(
+                &path.to_string_lossy(),
+                QuarterTurn::Identity,
+                &options,
+                360.0,
+                360.0,
+            )?;
+
+            assert_eq!((image.width_px, image.height_px), (expected, expected));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn positioned_jpeg_with_exif_orientation_uses_normalized_pixels() -> anyhow::Result<()> {
         let path = std::env::temp_dir().join(format!(
             "fyler-positioned-oriented-image-{}.jpg",

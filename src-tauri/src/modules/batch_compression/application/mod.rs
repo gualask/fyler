@@ -9,6 +9,8 @@ mod progress;
 mod run;
 mod session;
 
+#[cfg(test)]
+pub(crate) use contracts::SelectionRefusal;
 pub(crate) use contracts::{
     BatchCompressionRequest, BatchCompressionResult, BatchCompressionSettings, BatchFailureReason,
     BatchFileResult, BatchFileStatus, BatchSkipReason, PixelDimensions,
@@ -16,7 +18,7 @@ pub(crate) use contracts::{
 #[cfg(test)]
 pub(crate) use image::RasterFileFormat;
 pub(crate) use inspection::{
-    PickedBatchSource, inspect_source, requires_image_preview, selectable_extensions,
+    PickedBatchSource, inspect_source, is_selectable, requires_image_preview, selectable_extensions,
 };
 #[cfg(test)]
 pub(crate) use pdf::MAX_PDF_SOURCE_BYTES;

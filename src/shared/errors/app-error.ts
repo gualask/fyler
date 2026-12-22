@@ -66,3 +66,16 @@ export function parseAppErrorPayload(error: unknown): AppErrorPayload | null {
     const messagePayload = parseAppErrorPayload(getErrorMessage(error));
     return messagePayload;
 }
+
+/**
+ * Adds the name of the file a failure is about, which the backend tells only by its ID. The name is
+ * for the message on screen: what is recorded for a bug report is the error as it came.
+ */
+export function withSourceName(
+    error: unknown,
+    files: readonly { id: string; name: string }[],
+): unknown {
+    const payload = parseAppErrorPayload(error);
+    const file = files.find(({ id }) => id === payload?.meta?.fileId);
+    return payload && file ? { ...payload, meta: { ...payload.meta, name: file.name } } : error;
+}

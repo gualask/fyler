@@ -36,12 +36,16 @@ impl BatchFileSystem for NativeBatchFileSystem {
         Ok(prefix)
     }
 
+    fn source_size(&self, path: &Path) -> Result<u64, SourceReadError> {
+        fs::metadata(path)
+            .ok()
+            .filter(fs::Metadata::is_file)
+            .map(|metadata| metadata.len())
+            .ok_or(SourceReadError::Unreadable)
+    }
+
     fn read_limited(&self, path: &Path, max_bytes: u64) -> Result<Vec<u8>, SourceReadError> {
-        let metadata = fs::metadata(path).map_err(|_| SourceReadError::Unreadable)?;
-        if !metadata.is_file() {
-            return Err(SourceReadError::Unreadable);
-        }
-        if metadata.len() > max_bytes {
+        if self.source_size(path)? > max_bytes {
             return Err(SourceReadError::TooLarge);
         }
         fs::read(path).map_err(|_| SourceReadError::Unreadable)

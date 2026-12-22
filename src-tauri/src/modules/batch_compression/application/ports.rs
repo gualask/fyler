@@ -16,6 +16,8 @@ pub(crate) enum SourceReadError {
 pub(crate) trait BatchFileSystem: Send + Sync {
     fn is_directory(&self, path: &Path) -> bool;
     fn exists(&self, path: &Path) -> bool;
+    /// The size of a file, told without reading it.
+    fn source_size(&self, path: &Path) -> Result<u64, SourceReadError>;
     /// Reads at most `max_bytes` from the start of a file.
     fn read_prefix(&self, path: &Path, max_bytes: usize) -> anyhow::Result<Vec<u8>>;
     /// Reads a whole file, unless it is larger than `max_bytes`.

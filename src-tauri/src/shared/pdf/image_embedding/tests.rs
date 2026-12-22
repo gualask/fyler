@@ -593,3 +593,56 @@ fn pages_describe_their_images_with_the_profile_of_the_source() -> anyhow::Resul
     }
     Ok(())
 }
+
+/// A photo a little over the resolution asked for stays as it is, and one clearly over it comes
+/// down to it, whether it is a file or already inside a PDF.
+#[test]
+fn an_image_file_and_an_image_inside_a_pdf_are_reduced_alike() -> anyhow::Result<()> {
+    use crate::shared::pdf::optimization::{OptimizationOptions, optimize_standalone_images};
+    use crate::shared::raster_compression::{CompressionPreset, resolve_page_profile};
+
+    let folder = tempfile::tempdir()?;
+    let page = |path: &Path, options: &ImageEmbeddingOptions| -> anyhow::Result<PdfDoc> {
+        let mut composer = PdfComposer::new();
+        composer.push_image_page(prepare_image_page(
+            path.to_string_lossy().as_ref(),
+            ImageFit::Contain,
+            QuarterTurn::Identity,
+            options,
+        )?);
+        composer.finish()
+    };
+    let width = |doc: &PdfDoc| -> anyhow::Result<i64> {
+        Ok(page_image_stream(doc, 0)?.dict.get(b"Width")?.as_i64()?)
+    };
+
+    // The page is 595 points wide: 194 and 197 DPI around the 195 that Balanced tolerates, then 144
+    // and 147 around the 145 of Compact.
+    for (preset, side, expected) in [
+        (CompressionPreset::Balanced, 1603, 1603),
+        (CompressionPreset::Balanced, 1628, 1405),
+        (CompressionPreset::Compact, 1190, 1190),
+        (CompressionPreset::Compact, 1215, 992),
+    ] {
+        let path = folder.path().join(format!("{side}.jpg"));
+        let photo = Raster::new(
+            side,
+            side,
+            RasterColor::Rgb,
+            gradient(side, side).into_raw(),
+        );
+        fs::write(&path, encode_jpeg_file(&photo, 100, None)?)?;
+        let profile = resolve_page_profile(preset, None);
+
+        let from_file = page(&path, &profile.into())?;
+        let mut from_pdf = page(&path, &ImageEmbeddingOptions::original())?;
+        optimize_standalone_images(&mut from_pdf, &OptimizationOptions::from(profile))?;
+
+        assert_eq!(width(&from_file)?, expected, "{preset:?} {side} as a file");
+        assert_eq!(width(&from_pdf)?, expected, "{preset:?} {side} in a PDF");
+        if i64::from(side) == expected {
+            assert_eq!(page_image_stream_bytes(&from_file, 0)?, fs::read(&path)?);
+        }
+    }
+    Ok(())
+}

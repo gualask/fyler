@@ -51,8 +51,15 @@ export function useSourceSession(store: WorkspaceStoreApi) {
     const documentSources = useDocumentSourcesPort();
 
     const openSourceFiles = useCallback(async (): Promise<OpenFilesResult> => {
-        return documentSources.openFilesDialog(t('dialogs.filters.documentsAndImages'));
+        return documentSources.openFilesDialog(t('dialogs.filters.documentsAndImages'), {
+            multiple: true,
+        });
     }, [documentSources, t]);
+
+    const openDroppedFiles = useCallback(
+        (paths: string[]) => documentSources.openFilesFromPaths(paths),
+        [documentSources],
+    );
 
     const removeSourceFiles = useCallback(
         (ids: readonly string[]) => {
@@ -103,6 +110,7 @@ export function useSourceSession(store: WorkspaceStoreApi) {
         editsByFile,
         addSourceFiles: addSourceFilesState,
         openSourceFiles,
+        openDroppedFiles,
         removeSourceFile,
         removeSourceFiles,
         clearSourceFiles,

@@ -8,7 +8,7 @@ use super::{
 };
 use crate::shared::raster_compression::{
     ColorProfile, CompressionPreset, ProfiledSamples, Raster, RasterColor, encode_jpeg_file,
-    encode_png, encode_webp, enter_image_decode, with_source_image_bytes,
+    encode_png, encode_webp, enter_image_decode, test_images, with_source_image_bytes,
 };
 
 fn request(bytes: &[u8], mode: StandaloneImageOutputMode) -> StandaloneImageRequest<'_> {
@@ -376,28 +376,24 @@ fn webp_orientation_is_applied_before_reencoding() -> anyhow::Result<()> {
 }
 
 #[test]
-fn animated_webp_is_rejected_before_decode() -> anyhow::Result<()> {
-    let mut encoder =
-        webpx::AnimationEncoder::new(2, 2).map_err(|error| anyhow::anyhow!("{error}"))?;
-    encoder
-        .add_frame_rgba(&[255; 2 * 2 * 4], 0)
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-    encoder
-        .add_frame_rgba(&[0; 2 * 2 * 4], 100)
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-    let source = encoder
-        .finish(200)
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-
-    assert!(matches!(
-        compress(request(
-            &source,
-            StandaloneImageOutputMode::KeepSourceFormat
-        )),
-        StandaloneImageResult::Unsupported {
-            reason: UnsupportedImageReason::AnimatedWebP
+fn an_animated_image_is_refused_in_every_format_that_can_be_one() -> anyhow::Result<()> {
+    let colors = [[255, 0, 0], [0, 0, 255]];
+    for source in [
+        test_images::animated_png(&colors)?,
+        test_images::animated_webp(&colors)?,
+    ] {
+        for mode in [
+            StandaloneImageOutputMode::KeepSourceFormat,
+            StandaloneImageOutputMode::ConvertToJpeg,
+        ] {
+            assert!(matches!(
+                compress(request(&source, mode)),
+                StandaloneImageResult::Unsupported {
+                    reason: UnsupportedImageReason::AnimatedImage
+                }
+            ));
         }
-    ));
+    }
     Ok(())
 }
 

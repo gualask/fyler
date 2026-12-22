@@ -17,6 +17,8 @@ pub enum AppError {
 pub enum UserFacingErrorCode {
     PageOutOfRange,
     SourceNotFound,
+    /// An export could not read the file of a source, which it could when it was added.
+    SourceUnreadable,
     OpenPdfFailed,
     InvalidPdfPassword,
     NoDocumentsToMerge,
@@ -30,6 +32,7 @@ impl UserFacingErrorCode {
         match self {
             Self::PageOutOfRange => "page_out_of_range",
             Self::SourceNotFound => "source_not_found",
+            Self::SourceUnreadable => "source_unreadable",
             Self::OpenPdfFailed => "open_pdf_failed",
             Self::InvalidPdfPassword => "invalid_pdf_password",
             Self::NoDocumentsToMerge => "no_documents_to_merge",
@@ -62,6 +65,12 @@ impl UserFacingError {
             code,
             meta: Some(meta),
         }
+    }
+
+    /// Creates a new user-facing error about one source, told by its ID. The frontend knows the
+    /// name of the file, which stays out of the bug report this way.
+    pub fn about_source(code: UserFacingErrorCode, file_id: &str) -> Self {
+        Self::with_meta(code, serde_json::json!({ "fileId": file_id }))
     }
 }
 
@@ -102,6 +111,7 @@ mod tests {
         let cases = [
             (UserFacingErrorCode::PageOutOfRange, "page_out_of_range"),
             (UserFacingErrorCode::SourceNotFound, "source_not_found"),
+            (UserFacingErrorCode::SourceUnreadable, "source_unreadable"),
             (UserFacingErrorCode::OpenPdfFailed, "open_pdf_failed"),
             (
                 UserFacingErrorCode::InvalidPdfPassword,

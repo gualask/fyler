@@ -66,7 +66,9 @@ describe('browser document adapters', () => {
         ]);
 
         try {
-            const result = await browserDocumentSources.openFilesDialog('Documents and images');
+            const result = await browserDocumentSources.openFilesDialog('Documents and images', {
+                multiple: true,
+            });
 
             assert.equal(result.files.length, 2);
             assert.deepEqual(result.files[0], {

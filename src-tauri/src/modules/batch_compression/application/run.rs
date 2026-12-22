@@ -1,25 +1,28 @@
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use rayon::ThreadPoolBuilder;
-use rayon::prelude::*;
 
+mod pdf_memory;
 mod planning;
 mod processing;
 
-pub(crate) use planning::source_raster_format;
-use planning::{PlannedItem, plan_run};
+use pdf_memory::{PdfMemory, PdfPermit};
+use planning::{PlannedItem, SourceKind, WorkPlan, plan_run};
+pub(crate) use planning::{lowercase_extension, source_raster_format};
 use processing::{CompletedItem, process_one};
 
+use super::pdf::MAX_PDF_SOURCE_BYTES;
 #[cfg(test)]
 use super::progress::NoopBatchProgress;
 use super::{
-    BatchCompressionRequest, BatchCompressionResult, BatchCompressionSession, BatchFileSystem,
-    BatchProgressSink,
+    BatchCompressionRequest, BatchCompressionResult, BatchCompressionSession, BatchFileResult,
+    BatchFileSystem, BatchProgressSink,
 };
 use crate::shared::raster_compression::CompressionPreset;
 
+/// How many sources are compressed at once, and how many threads their work runs on.
 const BATCH_WORKERS: usize = 2;
 
 static BATCH_POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
@@ -53,38 +56,80 @@ pub(crate) fn compress_batch_with_progress<F: BatchFileSystem>(
     validate_request(filesystem, &request)?;
     let _active_run = session.begin_run()?;
     let plans = plan_run(session, filesystem, &request);
-    let files = batch_pool().install(|| {
-        plans
-            .into_par_iter()
-            .map(|plan| {
-                let item = match plan {
-                    PlannedItem::Ready(work) => process_one(filesystem, work),
-                    PlannedItem::Immediate {
-                        result,
-                        settings,
-                        record,
-                    } => CompletedItem {
-                        result,
-                        settings,
-                        owned_output: None,
-                        record,
-                    },
-                };
-                if item.record {
-                    session.record(
-                        item.result.source_id.clone(),
-                        item.result.source_path.clone(),
-                        item.settings,
-                        item.owned_output,
-                        item.result.clone(),
-                    );
-                }
-                progress.file_completed(&item.result);
-                item.result
+    let pdf_memory = PdfMemory::default();
+    let files = on_workers(plans, |plan| {
+        let item = match plan {
+            PlannedItem::Ready(work) => {
+                let _permit = admit_pdf(filesystem, &pdf_memory, &work);
+                batch_pool().install(|| process_one(filesystem, work))
+            }
+            PlannedItem::Immediate {
+                result,
+                settings,
+                record,
+            } => CompletedItem {
+                result,
+                settings,
+                owned_output: None,
+                record,
+            },
+        };
+        if item.record {
+            session.record(
+                item.result.source_id.clone(),
+                item.result.source_path.clone(),
+                item.settings,
+                item.owned_output,
+                item.result.clone(),
+            );
+        }
+        progress.file_completed(&item.result);
+        item.result
+    });
+    Ok(BatchCompressionResult { files })
+}
+
+/// Takes the plans in order on [`BATCH_WORKERS`] threads and returns the results in that order.
+///
+/// These threads only wait: for a PDF to fit in memory, then for the pool that does the work.
+fn on_workers(
+    plans: Vec<PlannedItem>,
+    process: impl Fn(PlannedItem) -> BatchFileResult + Sync,
+) -> Vec<BatchFileResult> {
+    let queue = Mutex::new(plans.into_iter().enumerate());
+    let next = || queue.lock().unwrap_or_else(PoisonError::into_inner).next();
+    let work = || {
+        std::iter::from_fn(next)
+            .map(|(index, plan)| (index, process(plan)))
+            .collect::<Vec<_>>()
+    };
+    let mut results = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..BATCH_WORKERS).map(|_| scope.spawn(work)).collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| {
+                worker
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             })
             .collect::<Vec<_>>()
     });
-    Ok(BatchCompressionResult { files })
+    results.sort_unstable_by_key(|(index, _)| *index);
+    results.into_iter().map(|(_, result)| result).collect()
+}
+
+/// Waits until a PDF fits beside the ones being compressed. A source of another kind takes no
+/// share, and neither does a PDF that will not be read.
+fn admit_pdf<'memory, F: BatchFileSystem>(
+    filesystem: &F,
+    memory: &'memory PdfMemory,
+    plan: &WorkPlan,
+) -> Option<PdfPermit<'memory>> {
+    if plan.kind != SourceKind::Pdf {
+        return None;
+    }
+    let size = filesystem.source_size(Path::new(&plan.source_path)).ok()?;
+    (size <= MAX_PDF_SOURCE_BYTES).then(|| memory.admit(size))
 }
 
 fn validate_request<F: BatchFileSystem>(

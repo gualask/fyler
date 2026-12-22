@@ -4,11 +4,13 @@ import { describe, test } from 'vitest';
 import {
     batchWorkspaceReducer,
     DEFAULT_BATCH_SETTINGS,
+    hasFilesToCompress,
     INITIAL_BATCH_WORKSPACE,
     runnableSources,
 } from './batch-compression.model';
 import { currentSummary } from './batch-compression.summary';
 import { completedState, source } from './batch-compression.test-support';
+import type { BatchFileState } from './batch-compression.types';
 
 describe('batch workspace reducer', () => {
     test('settles files progressively and preserves completed results after a fatal failure', () => {
@@ -123,6 +125,41 @@ describe('batch workspace reducer', () => {
             changed.sources.map((item) => item.state),
             ['needsUpdate', 'skipped'],
         );
+    });
+
+    test('a file refused when it was selected stays out of every run, whatever changes', () => {
+        const refused = {
+            ...source('locked.pdf'),
+            refusal: 'protectedPdf' as const,
+            state: 'skipped' as const,
+        };
+        let state = { ...INITIAL_BATCH_WORKSPACE, sources: [refused, source('photo.png')] };
+        state = batchWorkspaceReducer(state, { type: 'destinationChanged', path: '/output' });
+        state = batchWorkspaceReducer(state, {
+            type: 'settingsChanged',
+            settings: { ...DEFAULT_BATCH_SETTINGS, preset: 'compact' },
+        });
+
+        assert.deepEqual(state.sources[0], refused);
+        assert.deepEqual(
+            runnableSources(state).map((item) => item.name),
+            ['photo.png'],
+        );
+    });
+
+    test('the list still has something to do until every file was tried or refused', () => {
+        const withStates = (...states: BatchFileState[]) => ({
+            ...INITIAL_BATCH_WORKSPACE,
+            sources: states.map((state, index) => ({ ...source(`${index}.png`), state })),
+        });
+
+        assert.equal(hasFilesToCompress(withStates()), false);
+        assert.equal(
+            hasFilesToCompress(withStates('compressed', 'alreadyOptimized', 'skipped', 'failed')),
+            false,
+        );
+        assert.equal(hasFilesToCompress(withStates('compressed', 'ready')), true);
+        assert.equal(hasFilesToCompress(withStates('needsUpdate')), true);
     });
 
     test('choosing the current destination keeps completed outputs valid', () => {

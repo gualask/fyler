@@ -14,6 +14,8 @@ import type {
     Rect,
 } from '../model';
 
+type Translate = ReturnType<typeof useTranslation>['t'];
+
 function rectStyle(rect: Rect, page: Rect): CSSProperties {
     return {
         left: `${(rect.xPt / page.widthPt) * 100}%`,
@@ -36,10 +38,13 @@ function sourceFile(source: CompositionSource) {
     return source.kind === 'image' ? source.file : source.rasterFile;
 }
 
-function sourceSummary(source: CompositionSource) {
+function sourceSummary(source: CompositionSource, t: Translate) {
     return source.kind === 'image'
         ? source.file.name
-        : `${source.file.name}, page ${source.pageNum}`;
+        : t('pageComposition.region.pdfPageSource', {
+              name: source.file.name,
+              pageNum: source.pageNum,
+          });
 }
 
 function rotationStyle(rotation: QuarterTurn, drawRect: Rect): CSSProperties {
@@ -120,14 +125,14 @@ function RegionSelectionButton({
                 source
                     ? t('pageComposition.region.replaceAccessible', {
                           region: label,
-                          source: sourceSummary(source),
+                          source: sourceSummary(source, t),
                       })
                     : t('pageComposition.region.addAccessible', { region: label })
             }
             className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-transparent text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ui-accent-muted"
         >
             {source ? (
-                <span className="sr-only">{sourceSummary(source)}</span>
+                <span className="sr-only">{sourceSummary(source, t)}</span>
             ) : (
                 <EmptyRegionPrompt label={label} />
             )}

@@ -55,7 +55,8 @@ function listenForFileDrag(listener: (event: FileDragEvent) => void): () => void
 
 /** Native source import/lifecycle adapter. Command names are versioned contracts. */
 export const tauriDocumentSources: DocumentSourcesPort = {
-    openFilesDialog: (filterLabel) => invoke('open_files_dialog', { filterLabel }),
+    openFilesDialog: (filterLabel, { multiple }) =>
+        invoke('open_files_dialog', { filterLabel, multiple }),
     openFilesFromPaths: (paths) => invoke('open_files_from_paths', { paths }),
     unlockPdfSource: (path, password) => invoke('unlock_pdf_source', { path, password }),
     discardPendingSources: (paths) => invoke('discard_pending_sources', { paths }),

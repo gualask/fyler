@@ -53,17 +53,18 @@ async function toBrowserSourceFile(file: File): Promise<SourceFile | null> {
     };
 }
 
-async function openFilesDialogInBrowser(): Promise<OpenFilesResult> {
+async function openFilesDialogInBrowser(multiple: boolean): Promise<OpenFilesResult> {
     return new Promise((resolve) => {
         const input = document.createElement('input');
         input.type = 'file';
         input.accept = '.pdf,image/*';
-        input.multiple = true;
+        input.multiple = multiple;
         input.onchange = async () => {
             const result: OpenFilesResult = {
                 files: [],
                 passwordRequired: [],
                 skippedErrors: [],
+                alreadyOpen: [],
             };
 
             for (const file of Array.from(input.files ?? [])) {
@@ -115,13 +116,14 @@ async function pickBatchSourcesInBrowser(): Promise<PickedBatchSource[]> {
                 name: 'animation.webp',
                 originalBytes: 1_048_576,
                 originalDimensions: { width: 1280, height: 720 },
+                refusal: 'animatedImage',
             },
         ];
     }
     return new Promise((resolve) => {
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = '.pdf,.jpg,.jpeg,.png,.webp,.bmp,.gif,.tif,.tiff,.ico';
+        input.accept = '.pdf,.jpg,.jpeg,.png,.webp,.bmp';
         input.multiple = true;
         input.onchange = () => {
             resolve(
@@ -144,16 +146,7 @@ function simulatedFileResult(
 ): BatchFileResult {
     const name = sourcePath.split('/').pop() ?? sourcePath;
     const isPdf = name.split('.').pop()?.toLowerCase() === 'pdf';
-    const originalBytes = [8_742_912, 5_281_440, 2_184_320, 1_048_576][index] ?? 1_000_000;
-    if (name.includes('animation')) {
-        return {
-            sourceId,
-            sourcePath,
-            status: 'skipped',
-            skipReason: 'animatedWebP',
-            originalBytes,
-        };
-    }
+    const originalBytes = [8_742_912, 5_281_440, 2_184_320][index] ?? 1_000_000;
     const alreadyOptimized = index === 2;
     return {
         sourceId,
@@ -187,8 +180,13 @@ async function simulateBatchCompression(
 }
 
 export const browserDocumentSources: DocumentSourcesPort = {
-    openFilesDialog: () => openFilesDialogInBrowser(),
-    openFilesFromPaths: async () => ({ files: [], passwordRequired: [], skippedErrors: [] }),
+    openFilesDialog: (_filterLabel, { multiple }) => openFilesDialogInBrowser(multiple),
+    openFilesFromPaths: async () => ({
+        files: [],
+        passwordRequired: [],
+        skippedErrors: [],
+        alreadyOpen: [],
+    }),
     unlockPdfSource: () => unsupportedInBrowser('unlockPdfSource'),
     discardPendingSources: async () => undefined,
     releaseSources: async () => undefined,

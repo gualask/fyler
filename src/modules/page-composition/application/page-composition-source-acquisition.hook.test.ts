@@ -3,8 +3,14 @@ import { describe, test } from 'vitest';
 
 import type { OpenFilesResult, SourceFile } from '@/capabilities/document-sources';
 import type { DocumentSourcesPort } from '@/capabilities/document-sources/source.port';
-import type { PageCompositionAction } from '../model';
-import { importIntoRegion } from './page-composition-source-acquisition.hook';
+import {
+    type CompositionSource,
+    EMPTY_PAGE_COMPOSITION,
+    type PageComposition,
+    type PageCompositionAction,
+    pageCompositionReducer,
+} from '../model';
+import { dropIntoRegion, importIntoRegion } from './page-composition-source-acquisition.hook';
 
 type Recorded = { category: string; severity: string; message: string; metadata?: unknown };
 
@@ -20,57 +26,78 @@ const IMAGE: SourceFile = {
 const PDF: SourceFile = { ...IMAGE, id: 'document', kind: 'pdf', name: 'document.pdf' };
 
 function result(overrides: Partial<OpenFilesResult>): OpenFilesResult {
-    return { files: [], passwordRequired: [], skippedErrors: [], ...overrides };
+    return { files: [], passwordRequired: [], skippedErrors: [], alreadyOpen: [], ...overrides };
+}
+
+function setup({
+    accepted = true,
+    composition = EMPTY_PAGE_COMPOSITION,
+    openDropped = async () => result({}),
+}: {
+    accepted?: boolean;
+    composition?: PageComposition;
+    openDropped?: (paths: string[]) => Promise<OpenFilesResult>;
+} = {}) {
+    const recorded: Recorded[] = [];
+    const shown: unknown[] = [];
+    const toasts: string[] = [];
+    const committed: PageCompositionAction[] = [];
+    const pageRequests: { region: string; file: SourceFile }[] = [];
+    const calls = { finished: 0, passwordRequests: 0 };
+    const context: Parameters<typeof importIntoRegion>[0] = {
+        notifications: {
+            isBusy: false,
+            beginOpeningFiles: () => accepted,
+            finishOpeningFiles: () => {
+                calls.finished += 1;
+            },
+            beginPageComposition: () => true,
+            completePageComposition: () => undefined,
+            finishPageComposition: () => undefined,
+            showExportCompleted: () => undefined,
+            showError: (error) => {
+                shown.push(error);
+            },
+            showToast: (_tone, message) => {
+                toasts.push(message);
+            },
+        },
+        compositionRef: { current: composition },
+        documentSources: { openFilesFromPaths: openDropped } as unknown as DocumentSourcesPort,
+        commit: (action) => {
+            committed.push(action);
+        },
+        focusRegion: () => undefined,
+        record: (entry) => {
+            recorded.push(entry);
+        },
+    };
+    const resolution: Parameters<typeof importIntoRegion>[1] = {
+        requestPage: (request) => {
+            if (request && typeof request !== 'function') pageRequests.push(request);
+        },
+        requestPassword: () => {
+            calls.passwordRequests += 1;
+        },
+    };
+    return { context, resolution, recorded, shown, toasts, committed, pageRequests, calls };
 }
 
 async function importOnce(
     openFiles: () => Promise<OpenFilesResult>,
-    { accepted = true }: { accepted?: boolean } = {},
+    options: Parameters<typeof setup>[0] = {},
 ) {
-    const recorded: Recorded[] = [];
-    const shown: unknown[] = [];
-    const committed: PageCompositionAction[] = [];
-    const calls = { finished: 0, pageRequests: 0, passwordRequests: 0 };
-    await importIntoRegion(
-        {
-            notifications: {
-                isBusy: false,
-                beginOpeningFiles: () => accepted,
-                finishOpeningFiles: () => {
-                    calls.finished += 1;
-                },
-                beginPageComposition: () => true,
-                completePageComposition: () => undefined,
-                finishPageComposition: () => undefined,
-                showExportCompleted: () => undefined,
-                showError: (error) => {
-                    shown.push(error);
-                },
-            },
-            documentSources: {
-                discardPendingSources: async () => undefined,
-            } as unknown as DocumentSourcesPort,
-            commit: (action) => {
-                committed.push(action);
-            },
-            releaseFiles: () => undefined,
-            focusRegion: () => undefined,
-            record: (entry) => {
-                recorded.push(entry);
-            },
-        },
-        {
-            requestPage: () => {
-                calls.pageRequests += 1;
-            },
-            requestPassword: () => {
-                calls.passwordRequests += 1;
-            },
-        },
-        'top',
-        openFiles,
-    );
-    return { recorded, shown, committed, calls };
+    const { context, resolution, ...seen } = setup(options);
+    await importIntoRegion(context, resolution, 'top', openFiles);
+    return seen;
+}
+
+function withBackSide(source: CompositionSource): PageComposition {
+    return pageCompositionReducer(EMPTY_PAGE_COMPOSITION, {
+        type: 'assign',
+        region: 'bottom',
+        source,
+    });
 }
 
 describe('choosing a source for a region leaves a trace for a support report', () => {
@@ -104,9 +131,9 @@ describe('choosing a source for a region leaves a trace for a support report', (
     });
 
     test('a PDF is not recorded as added until one of its pages is chosen', async () => {
-        const { recorded, calls } = await importOnce(async () => result({ files: [PDF] }));
+        const { recorded, pageRequests } = await importOnce(async () => result({ files: [PDF] }));
 
-        assert.equal(calls.pageRequests, 1);
+        assert.deepEqual(pageRequests, [{ region: 'top', file: PDF }]);
         assert.deepEqual(recorded, []);
     });
 
@@ -122,6 +149,71 @@ describe('choosing a source for a region leaves a trace for a support report', (
         });
 
         assert.deepEqual(recorded, []);
+        assert.equal(calls.finished, 0);
+    });
+});
+
+describe('a file that is already on the other side can be chosen again', () => {
+    test('a PDF opens its pages again, without asking for its password', async () => {
+        const composition = withBackSide({
+            kind: 'pdf-page',
+            file: PDF,
+            pageNum: 1,
+            rasterFile: { ...IMAGE, id: 'raster' },
+        });
+        const { pageRequests, calls, committed } = await importOnce(
+            async () => result({ alreadyOpen: [PDF.id] }),
+            { composition },
+        );
+
+        assert.deepEqual(pageRequests, [{ region: 'top', file: PDF }]);
+        assert.equal(calls.passwordRequests, 0);
+        assert.deepEqual(committed, []);
+    });
+
+    test('an image goes on this side too', async () => {
+        const { committed } = await importOnce(async () => result({ alreadyOpen: [IMAGE.id] }), {
+            composition: withBackSide({ kind: 'image', file: IMAGE }),
+        });
+
+        assert.deepEqual(committed, [
+            { type: 'assign', region: 'top', source: { kind: 'image', file: IMAGE } },
+        ]);
+    });
+});
+
+describe('a side takes one dropped file', () => {
+    test('one file is loaded', async () => {
+        const opened: string[][] = [];
+        const { context, resolution, committed, toasts } = setup({
+            openDropped: async (paths) => {
+                opened.push(paths);
+                return result({ files: [IMAGE] });
+            },
+        });
+
+        await dropIntoRegion(context, resolution, 'top', ['/tmp/front.png'], 'One file');
+
+        assert.deepEqual(opened, [['/tmp/front.png']]);
+        assert.equal(committed.length, 1);
+        assert.deepEqual(toasts, []);
+    });
+
+    test('several files load nothing and say why', async () => {
+        const { context, resolution, committed, toasts, calls } = setup({
+            openDropped: () => Promise.reject(new Error('nothing should be opened')),
+        });
+
+        await dropIntoRegion(
+            context,
+            resolution,
+            'top',
+            ['/tmp/front.png', '/tmp/back.png'],
+            'One file',
+        );
+
+        assert.deepEqual(toasts, ['One file']);
+        assert.deepEqual(committed, []);
         assert.equal(calls.finished, 0);
     });
 });

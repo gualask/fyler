@@ -1,13 +1,13 @@
 import type { CompressionPresetValue, JpegQualityValue } from '@/capabilities/compression-profiles';
 
-export type BatchSourceKind = 'pdf' | 'image' | 'unsupported';
+type BatchSourceKind = 'pdf' | 'image';
 export type BatchImageFormat = 'jpeg' | 'png' | 'webP' | 'bmp';
 type BatchImageOutputMode = 'convertToJpeg' | 'keepSourceFormat';
 export type BatchFileState =
     'ready' | 'running' | 'compressed' | 'alreadyOptimized' | 'skipped' | 'failed' | 'needsUpdate';
 
 export type BatchSkipReason =
-    'unsupportedFormat' | 'animatedWebP' | 'protectedPdf' | 'digitallySignedPdf';
+    'unsupportedFormat' | 'animatedImage' | 'protectedPdf' | 'digitallySignedPdf';
 
 /**
  * Why a file did not come out. The backend names the reasons of a single file; `runFailed` is set
@@ -15,6 +15,10 @@ export type BatchSkipReason =
  */
 export type BatchFailureReason =
     'sourceUnreadable' | 'sourceTooLarge' | 'outputNotWritten' | 'compressionFailed' | 'runFailed';
+
+/** Why a file would have no output, when its selection already tells: it is listed but never run. */
+export type BatchRefusal =
+    BatchSkipReason | Extract<BatchFailureReason, 'sourceUnreadable' | 'sourceTooLarge'>;
 
 type PixelDimensions = { width: number; height: number };
 
@@ -33,6 +37,7 @@ export type PickedBatchSource = {
     imageFormat?: BatchImageFormat;
     originalDimensions?: PixelDimensions;
     pageCount?: number;
+    refusal?: BatchRefusal;
 };
 
 export type BatchFileResult = {
@@ -47,6 +52,8 @@ export type BatchFileResult = {
     originalDimensions?: PixelDimensions;
     outputDimensions?: PixelDimensions;
     pageCount?: number;
+    /** How many images of a PDF should have been optimized and could not be. */
+    imagesNotOptimized?: number;
 };
 
 export type BatchSummary = {
@@ -82,6 +89,7 @@ export type BatchSource = {
     pickedOriginalBytes: number;
     originalDimensions?: PixelDimensions;
     pageCount?: number;
+    refusal?: BatchRefusal;
     state: BatchFileState;
     result?: BatchFileResult;
     completedFingerprint?: string;

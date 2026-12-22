@@ -10,6 +10,9 @@ use super::metadata::{exif_orientation, oriented_dimensions};
 use super::{DecodeEntry, LoadedImage, SourceImageDescriptor, SourceImageFormat};
 use crate::shared::raster_compression::{ColorProfile, RasterColor};
 
+/// The pictures in memory while a frame is decoded: the two the decoder draws on, and the result.
+const ANIMATION_CANVASES: u64 = 3;
+
 /// Reads the header of a WebP whose size is within the supported limits.
 pub(super) fn webp_info(bytes: &[u8]) -> Result<webpx::ImageInfo> {
     let info = webpx::ImageInfo::from_webp(bytes)
@@ -52,22 +55,51 @@ fn decode_webp(bytes: &[u8], has_alpha: bool, size: Option<(u32, u32)>) -> Resul
     image.context("Failed to build the buffer of a decoded WebP")
 }
 
-/// Loads a WebP, at the very size `target` gives when it gives one.
+/// Decodes the first picture of an animated WebP, at its full size.
+fn decode_first_frame(bytes: &[u8]) -> Result<DynamicImage> {
+    let mut decoder = webpx::AnimationDecoder::with_options_limits(
+        bytes,
+        webpx::ColorMode::Rgba,
+        false,
+        // The size of the picture is checked already, and the others are never decoded.
+        &webpx::Limits::none(),
+    )
+    .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let frame = decoder
+        .next_frame()
+        .map_err(|error| anyhow::anyhow!("{error}"))?
+        .context("The animated WebP holds no picture")?;
+    RgbaImage::from_raw(frame.width, frame.height, frame.data)
+        .map(DynamicImage::from)
+        .context("Failed to build the buffer of a decoded WebP")
+}
+
+/// Loads a WebP, at the very size `target` gives when it gives one. An animated one gives its first
+/// picture, always at its full size.
 pub(super) fn load_webp_source_image(
     bytes: &[u8],
     entry: DecodeEntry<'static>,
     target: impl FnOnce(u32, u32) -> Option<(u32, u32)>,
 ) -> Result<LoadedImage> {
     let info = webp_info(bytes)?;
-    anyhow::ensure!(!info.has_animation, "Animated WebP is not supported");
     let orientation = webp_orientation(bytes)?;
     let stored = (info.width, info.height);
     let (width, height) = oriented_dimensions(stored, orientation);
-    let stored_target =
-        target(width, height).map(|target| oriented_dimensions(target, orientation));
+    let stored_target = target(width, height)
+        .filter(|_| !info.has_animation)
+        .map(|target| oriented_dimensions(target, orientation));
 
-    let permit = entry.admit(info.width, info.height);
-    let mut image = decode_webp(bytes, info.has_alpha, stored_target)?;
+    let decoded_bytes = if info.has_animation {
+        ANIMATION_CANVASES * RasterColor::Rgba.byte_size(info.width, info.height)
+    } else {
+        0
+    };
+    let permit = entry.admit_decoded(info.width, info.height, decoded_bytes);
+    let mut image = if info.has_animation {
+        decode_first_frame(bytes)?
+    } else {
+        decode_webp(bytes, info.has_alpha, stored_target)?
+    };
     anyhow::ensure!(
         image.dimensions() == stored_target.unwrap_or(stored),
         "Decoded WebP dimensions differ from the expected ones"
@@ -87,7 +119,7 @@ pub(super) fn load_webp_source_image(
 }
 
 /// Loads a WebP file at the very size `target` gives, reduced by its decoder: quicker than a
-/// resize, but less exact.
+/// resize, but less exact. An animated one comes at its full size.
 pub(crate) fn load_reduced_webp(
     path: &str,
     entry: DecodeEntry<'static>,

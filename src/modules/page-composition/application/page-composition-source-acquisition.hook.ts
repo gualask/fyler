@@ -12,7 +12,7 @@ import { useTranslation } from '@/shared/i18n';
 import {
     type CompositionRegionKey,
     type CompositionSource,
-    ownedSourceIds,
+    ownedFiles,
     type PageComposition,
     type PageCompositionAction,
 } from '../model';
@@ -23,13 +23,11 @@ import {
     type PageCompositionPort,
     usePageCompositionPort,
 } from './page-composition.port';
-import { limitCompositionDropPaths } from './page-composition-drop-policy';
 import { rasterizePdfPage } from './pdf-page-raster';
 
 type PickerState = {
     region: CompositionRegionKey;
     file: SourceFile;
-    newlyImported: boolean;
 };
 
 type AcquisitionContext = {
@@ -57,61 +55,41 @@ function sourceAddedEvent(
     };
 }
 
-function resolveImportResult(result: OpenFilesResult) {
-    const file = result.files[0];
-    if (file) {
-        return {
-            candidate: { kind: 'source' as const, file },
-            unusedFiles: result.files.slice(1),
-            unusedProtectedPaths: result.passwordRequired.map((item) => item.originalPath),
-        };
-    }
-    const protectedFile = result.passwordRequired[0];
-    if (protectedFile) {
-        return {
-            candidate: { kind: 'password' as const, file: protectedFile },
-            unusedFiles: [],
-            unusedProtectedPaths: result.passwordRequired.slice(1).map((item) => item.originalPath),
-        };
-    }
-    return {
-        candidate: { kind: 'empty' as const },
-        unusedFiles: [],
-        unusedProtectedPaths: [],
-    };
-}
-
 type ImportContext = Pick<
     AcquisitionContext,
-    'notifications' | 'documentSources' | 'commit' | 'releaseFiles' | 'focusRegion' | 'record'
+    'notifications' | 'compositionRef' | 'documentSources' | 'commit' | 'focusRegion' | 'record'
 >;
 type ImportResolution = Pick<
     ReturnType<typeof usePdfSourceResolution>,
     'requestPage' | 'requestPassword'
 >;
 
-async function applyImportResult(
+/**
+ * Gives a region the one file it asked for. A file that is already on a side is used again as it
+ * is, so a protected PDF does not ask for its password twice.
+ */
+function applyImportResult(
     context: ImportContext,
     pdfResolution: ImportResolution,
     region: CompositionRegionKey,
     result: OpenFilesResult,
 ) {
-    const resolution = resolveImportResult(result);
-    context.releaseFiles(resolution.unusedFiles);
-    if (resolution.unusedProtectedPaths.length > 0) {
-        await context.documentSources.discardPendingSources(resolution.unusedProtectedPaths);
-    }
-    if (resolution.candidate.kind === 'password') {
-        pdfResolution.requestPassword({ region, file: resolution.candidate.file });
+    const [protectedFile] = result.passwordRequired;
+    if (protectedFile) {
+        pdfResolution.requestPassword({ region, file: protectedFile });
         return;
     }
-    if (resolution.candidate.kind === 'empty') {
+    const file =
+        result.files[0] ??
+        ownedFiles(context.compositionRef.current).find(({ id }) =>
+            result.alreadyOpen.includes(id),
+        );
+    if (!file) {
         context.focusRegion(region);
         return;
     }
-    const { file } = resolution.candidate;
     if (file.kind !== 'image') {
-        pdfResolution.requestPage({ region, file, newlyImported: true });
+        pdfResolution.requestPage({ region, file });
         return;
     }
     context.commit({ type: 'assign', region, source: { kind: 'image', file } });
@@ -137,8 +115,7 @@ function usePdfSourceResolution(
     } = context;
     const [picker, setPicker] = useState<PickerState | null>(null);
     const requestUnlockedPage = useCallback(
-        (region: CompositionRegionKey, file: SourceFile) =>
-            setPicker({ region, file, newlyImported: true }),
+        (region: CompositionRegionKey, file: SourceFile) => setPicker({ region, file }),
         [],
     );
     const { requestPassword, passwordDialog } = useCompositionPasswordPrompt({
@@ -150,12 +127,9 @@ function usePdfSourceResolution(
     });
     const cancelPicker = useCallback(() => {
         if (!picker) return;
-        if (
-            picker.newlyImported &&
-            !ownedSourceIds(compositionRef.current).includes(picker.file.id)
-        ) {
-            releaseFiles([picker.file]);
-        }
+        // A PDF that is already on a side was only chosen again: it stays.
+        const isOwned = ownedFiles(compositionRef.current).some(({ id }) => id === picker.file.id);
+        if (!isOwned) releaseFiles([picker.file]);
         const region = picker.region;
         setPicker(null);
         focusRegion(region);
@@ -211,7 +185,7 @@ function usePdfSourceResolution(
     };
 }
 
-/** Opens files for a region and gives it the first usable one. */
+/** Opens one file and gives it to a region. */
 export async function importIntoRegion(
     context: ImportContext,
     pdfResolution: ImportResolution,
@@ -221,7 +195,7 @@ export async function importIntoRegion(
     const { notifications, focusRegion, record } = context;
     if (!notifications.beginOpeningFiles()) return;
     try {
-        await applyImportResult(context, pdfResolution, region, await openFiles());
+        applyImportResult(context, pdfResolution, region, await openFiles());
     } catch (error) {
         record({
             category: 'files',
@@ -235,25 +209,41 @@ export async function importIntoRegion(
     }
 }
 
+/** Gives a region the file dropped on it. A side holds one file, so a drop of several loads none. */
+export async function dropIntoRegion(
+    context: ImportContext,
+    pdfResolution: ImportResolution,
+    region: CompositionRegionKey,
+    paths: string[],
+    dropOneFileMessage: string,
+) {
+    if (paths.length > 1) {
+        context.notifications.showToast('warning', dropOneFileMessage);
+        return;
+    }
+    await importIntoRegion(context, pdfResolution, region, () =>
+        context.documentSources.openFilesFromPaths(paths),
+    );
+}
+
 function useSourceImport(
     context: AcquisitionContext,
     pdfResolution: ReturnType<typeof usePdfSourceResolution>,
-    filterLabel: string,
+    messages: { filterLabel: string; dropOneFile: string },
 ) {
     const { documentSources } = context;
+    const { filterLabel } = messages;
     const chooseSource = useCallback(
         (region: CompositionRegionKey) =>
             importIntoRegion(context, pdfResolution, region, () =>
-                documentSources.openFilesDialog(filterLabel),
+                documentSources.openFilesDialog(filterLabel, { multiple: false }),
             ),
         [context, documentSources, filterLabel, pdfResolution],
     );
     const importDroppedFiles = useCallback(
         (region: CompositionRegionKey, paths: string[]) =>
-            importIntoRegion(context, pdfResolution, region, () =>
-                documentSources.openFilesFromPaths(limitCompositionDropPaths(paths)),
-            ),
-        [context, documentSources, pdfResolution],
+            dropIntoRegion(context, pdfResolution, region, paths, messages.dropOneFile),
+        [context, messages.dropOneFile, pdfResolution],
     );
     return { chooseSource, importDroppedFiles };
 }
@@ -266,7 +256,6 @@ export function usePageCompositionSourceAcquisition({
     releaseFiles,
     focusRegion,
     setStatus,
-    dropDisabled,
 }: {
     notifications: PageCompositionNotifications;
     compositionRef: RefObject<PageComposition>;
@@ -275,7 +264,6 @@ export function usePageCompositionSourceAcquisition({
     releaseFiles: (files: SourceFile[]) => void;
     focusRegion: (region: CompositionRegionKey) => void;
     setStatus: Dispatch<SetStateAction<string>>;
-    dropDisabled: boolean;
 }) {
     const { t } = useTranslation();
     const { record } = useDiagnostics();
@@ -299,17 +287,12 @@ export function usePageCompositionSourceAcquisition({
         ready: t('pageComposition.sourceReady'),
         error: t('pageComposition.rasterError'),
     });
-    const sourceImport = useSourceImport(
-        context,
-        pdfResolution,
-        t('dialogs.filters.documentsAndImages'),
-    );
+    const sourceImport = useSourceImport(context, pdfResolution, {
+        filterLabel: t('dialogs.filters.documentsAndImages'),
+        dropOneFile: t('pageComposition.region.dropOneFile'),
+    });
     const dragRegion = useCompositionFileDrop({
-        enabled:
-            !notifications.isBusy &&
-            !pdfResolution.picker &&
-            !pdfResolution.passwordDialog.open &&
-            !dropDisabled,
+        enabled: !notifications.isBusy,
         listen: documentSources.listenForFileDrag,
         regionRefs,
         onDrop: (region, paths) => void sourceImport.importDroppedFiles(region, paths),

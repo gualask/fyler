@@ -16,7 +16,9 @@ pub enum PdfImageEncoding {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Decision produced by the policy layer about how to embed an image.
 pub struct ImageEmbedDecision {
-    /// Whether alpha should be flattened against a white background.
+    /// Whether alpha should be flattened against a white background: the page is white, so the image
+    /// looks as it would with its transparency. Batch compression lets the user pick the color,
+    /// because its JPEG can end up on any background.
     pub flatten_alpha: bool,
     pub encoding: PdfImageEncoding,
 }
@@ -25,6 +27,10 @@ pub struct ImageEmbedDecision {
 ///
 /// `Original` and `Light` keep the class of the source: only a source that was lossy already is
 /// encoded as JPEG. `Balanced` and `Compact` encode every image as JPEG.
+///
+/// This is about image files, whose format somebody chose. `Light` does turn a large raw image that
+/// is already inside a PDF into a JPEG (`should_auto_jpeg_raw` in the optimizer): it is there by the
+/// choice of the program that wrote the PDF.
 pub fn stays_lossless(format: SourceImageFormat, preset: CompressionPreset) -> bool {
     matches!(
         preset,

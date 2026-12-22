@@ -188,7 +188,7 @@ test('clears status without touching loading', () => {
 test('finishes merge loading without touching status', () => {
     const state = appNotificationsReducer(
         {
-            status: { kind: 'export-completed' },
+            status: { kind: 'export-completed', result: null },
             loading: {
                 kind: 'operation-progress',
                 operation: 'merge',
@@ -201,7 +201,7 @@ test('finishes merge loading without touching status', () => {
     );
 
     assert.deepEqual(state, {
-        status: { kind: 'export-completed' },
+        status: { kind: 'export-completed', result: null },
         loading: null,
         completedOperation: null,
     });

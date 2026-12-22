@@ -1,6 +1,7 @@
 use crate::modules::sources::{DocKind, SourceLookup};
 use crate::shared::error::{UserFacingError, UserFacingErrorCode};
 use crate::shared::pdf::image_embedding::QuarterTurn;
+use crate::shared::pdf::resolution::effective_dpi;
 use crate::shared::raster_compression::source_image_dimensions;
 
 use super::contracts::{
@@ -74,11 +75,8 @@ fn region_rects(layout: CompositionLayout) -> CompositionRegions<Rect> {
     }
 }
 
-fn missing_source_error(file_id: &str) -> anyhow::Error {
-    anyhow::Error::new(UserFacingError::with_meta(
-        UserFacingErrorCode::SourceNotFound,
-        serde_json::json!({ "fileId": file_id }),
-    ))
+pub(super) fn source_error(file_id: &str, code: UserFacingErrorCode) -> anyhow::Error {
+    anyhow::Error::new(UserFacingError::about_source(code, file_id))
 }
 
 fn invalid_source_kind_error(file_id: &str) -> anyhow::Error {
@@ -88,9 +86,15 @@ fn invalid_source_kind_error(file_id: &str) -> anyhow::Error {
     ))
 }
 
-fn draw_rect(region: Rect, width_px: u32, height_px: u32, rotation: QuarterTurn) -> (Rect, f64) {
-    let (visible_width, visible_height) = rotation.rotated_dimensions(width_px, height_px);
-    let (visible_width, visible_height) = (f64::from(visible_width), f64::from(visible_height));
+/// Where a region draws an image, and the resolution the image has there.
+fn draw_rect(
+    region: Rect,
+    width_px: u32,
+    height_px: u32,
+    rotation: QuarterTurn,
+) -> (Rect, Option<f64>) {
+    let visible_px = rotation.rotated_dimensions(width_px, height_px);
+    let (visible_width, visible_height) = (f64::from(visible_px.0), f64::from(visible_px.1));
     let scale = (region.width_pt / visible_width).min(region.height_pt / visible_height);
     let width_pt = visible_width * scale;
     let height_pt = visible_height * scale;
@@ -100,9 +104,7 @@ fn draw_rect(region: Rect, width_px: u32, height_px: u32, rotation: QuarterTurn)
         width_pt,
         height_pt,
     };
-    let effective_dpi =
-        (visible_width / (width_pt / 72.0)).min(visible_height / (height_pt / 72.0));
-    (draw, effective_dpi)
+    (draw, effective_dpi(visible_px, (width_pt, height_pt)))
 }
 
 fn resolve_region<R: SourceLookup>(
@@ -122,20 +124,21 @@ fn resolve_region<R: SourceLookup>(
     };
     let source = registry
         .get(&input_source.file_id)
-        .ok_or_else(|| missing_source_error(&input_source.file_id))?;
+        .ok_or_else(|| source_error(&input_source.file_id, UserFacingErrorCode::SourceNotFound))?;
     if source.kind != DocKind::Image {
         return Err(invalid_source_kind_error(&input_source.file_id));
     }
-    let (width_px, height_px) = source_image_dimensions(&source.original_path)?;
+    let (width_px, height_px) = source_image_dimensions(&source.original_path)
+        .map_err(|_| source_error(&input_source.file_id, UserFacingErrorCode::SourceUnreadable))?;
     let (draw, dpi) = draw_rect(region_rect, width_px, height_px, input.rotation);
-    let reports_quality = input_source.kind == PreviewSourceKind::Image;
+    let dpi = dpi.filter(|_| input_source.kind == PreviewSourceKind::Image);
     Ok(RegionPreviewLayout {
         region_rect,
         draw_rect: Some(draw),
         rotation: input.rotation,
         clip_rect: None,
-        effective_dpi: reports_quality.then_some(dpi),
-        quality_warning: reports_quality && dpi < QUALITY_WARNING_DPI,
+        effective_dpi: dpi,
+        quality_warning: dpi.is_some_and(|dpi| dpi < QUALITY_WARNING_DPI),
     })
 }
 
@@ -209,7 +212,7 @@ mod tests {
         let region = region_rects(CompositionLayout::A4StackedHalves).top;
         let (_, below) = draw_rect(region, 1122, 788, QuarterTurn::Identity);
         let (_, above) = draw_rect(region, 1123, 790, QuarterTurn::Identity);
-        assert!(below < 150.0);
-        assert!(above >= 150.0);
+        assert!(below.is_some_and(|dpi| dpi < 150.0));
+        assert!(above.is_some_and(|dpi| dpi >= 150.0));
     }
 }

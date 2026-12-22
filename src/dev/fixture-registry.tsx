@@ -188,7 +188,7 @@ export const DEV_FIXTURES: DevFixtureEntry[] = [
         key: 'feedback-overlays',
         title: 'Feedback overlays',
         description:
-            'Progress and toast overlays. Add &view=progress | progress-indeterminate | toast-success | toast-warning.',
+            'Progress and toast overlays. Add &view=progress | progress-indeterminate | toast-success | toast-warning | toast-long.',
         kind: 'component',
         assertions: ['The requested progress or toast overlay is visible.'],
         limitations: ['Overlay timing is fixed fixture state, not a native operation.'],
@@ -200,6 +200,7 @@ export const DEV_FIXTURES: DevFixtureEntry[] = [
             },
             { label: 'Success toast', href: '/?dev=feedback-overlays&view=toast-success' },
             { label: 'Warning toast', href: '/?dev=feedback-overlays&view=toast-warning' },
+            { label: 'Long toast', href: '/?dev=feedback-overlays&view=toast-long' },
         ],
         Component: FeedbackOverlaysFixturePage,
     }),

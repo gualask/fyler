@@ -4,13 +4,7 @@ import type { TranslationKey } from '@/shared/i18n';
 import { useTranslation } from '@/shared/i18n';
 import { Tooltip } from '@/shared/ui/feedback/tooltip';
 import { formatByteSize } from '@/shared/ui/format/byte-size';
-import type {
-    BatchFailureReason,
-    BatchFileResult,
-    BatchFileState,
-    BatchSkipReason,
-    BatchSource,
-} from '../../model';
+import type { BatchFailureReason, BatchFileState, BatchSkipReason, BatchSource } from '../../model';
 import { BatchSourceThumbnail } from './BatchSourceThumbnail';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
@@ -27,7 +21,7 @@ const STATUS_LABELS = {
 
 const SKIP_LABELS = {
     unsupportedFormat: 'batch.skip.unsupportedFormat',
-    animatedWebP: 'batch.skip.animatedWebP',
+    animatedImage: 'batch.skip.animatedImage',
     protectedPdf: 'batch.skip.protectedPdf',
     digitallySignedPdf: 'batch.skip.digitallySignedPdf',
 } as const satisfies Record<BatchSkipReason, TranslationKey>;
@@ -40,11 +34,15 @@ const FAILURE_LABELS = {
     runFailed: 'batch.failure.runFailed',
 } as const satisfies Record<BatchFailureReason, TranslationKey>;
 
-/** Why a file did not come out, as the text to show; `null` when it came out or has not run. */
-function issueLabel(result: BatchFileResult | undefined): TranslationKey | null {
-    if (result?.skipReason) return SKIP_LABELS[result.skipReason];
-    if (result?.failureReason) return FAILURE_LABELS[result.failureReason];
-    return null;
+const ISSUE_LABELS = { ...SKIP_LABELS, ...FAILURE_LABELS };
+
+/** Why a file does not come out, as the text to show; `null` when it came out or has not run. */
+function issueLabel({ kind, refusal, result }: BatchSource): TranslationKey | null {
+    const reason = result?.skipReason ?? result?.failureReason ?? refusal;
+    if (!reason) return null;
+    // The limit on PDFs is one number, so its text names it. The ones on images differ by format.
+    if (reason === 'sourceTooLarge' && kind === 'pdf') return 'batch.failure.pdfTooLarge';
+    return ISSUE_LABELS[reason];
 }
 
 const STATUS_STYLES: Record<BatchFileState, string> = {
@@ -97,10 +95,12 @@ function OriginalDetails({ source }: { source: BatchSource }) {
     const { locale, t } = useTranslation();
     const originalBytes = source.result?.originalBytes ?? source.pickedOriginalBytes;
     const originalDimensions = source.result?.originalDimensions ?? source.originalDimensions;
+    const pageCount = source.result?.pageCount ?? source.pageCount;
     return (
         <p className="mt-0.5 truncate text-xs text-ui-text-muted">
             {formatByteSize(originalBytes, locale)}
             {originalDimensions ? ` · ${t('batch.result.dimensions', originalDimensions)}` : null}
+            {pageCount ? ` · ${t('fileList.pageCount', { count: pageCount })}` : null}
         </p>
     );
 }
@@ -131,12 +131,18 @@ function ResultDetails({
     source: BatchSource;
     tooltipTrigger?: ResultTooltipTrigger;
 }) {
-    const { locale, t } = useTranslation();
+    const { locale, t, tp } = useTranslation();
     const outputBytes = source.result?.outputBytes;
     const outputDimensions = source.result?.outputDimensions;
     const reduction = reductionLabel(t, source);
-    const issueKey = issueLabel(source.result);
-    const issue = issueKey ? t(issueKey) : null;
+    const issueKey = issueLabel(source);
+    const imagesNotOptimized = source.result?.imagesNotOptimized;
+    // A file that came out has no issue, so at most one of the two is there to tell.
+    const issue = issueKey
+        ? t(issueKey)
+        : imagesNotOptimized
+          ? tp('batch.result.imagesNotOptimized', imagesNotOptimized)
+          : null;
     const outputPath = source.result?.outputPath;
     const hasOutput = outputBytes !== undefined || outputDimensions !== undefined;
     const outputLine = hasOutput ? (
@@ -192,6 +198,7 @@ function RowContents({
     onRemove: () => void;
 }) {
     const { t } = useTranslation();
+    const removeLabel = t('fileList.remove', { name: source.name });
     return (
         <>
             <BatchSourceThumbnail source={source} scrollRoot={scrollRoot} />
@@ -209,7 +216,8 @@ function RowContents({
                     className="btn-icon h-8 w-8 shrink-0 opacity-70 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
                     disabled={busy}
                     onClick={onRemove}
-                    aria-label={t('batch.removeFile', { name: source.name })}
+                    title={removeLabel}
+                    aria-label={removeLabel}
                 >
                     <IconX className="h-4 w-4" aria-hidden="true" />
                 </button>

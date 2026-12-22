@@ -83,6 +83,9 @@ pub struct MergeResult {
     #[serde(rename = "optimizationFailedCount")]
     /// Number of images that failed optimization but did not abort the export.
     pub optimization_failed_count: usize,
+    #[serde(rename = "hasSignedSources")]
+    /// Whether the export used pages of a digitally signed PDF, whose signatures do not hold in it.
+    pub has_signed_sources: bool,
 }
 
 #[cfg(test)]

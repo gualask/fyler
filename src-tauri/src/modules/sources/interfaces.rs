@@ -6,6 +6,7 @@ use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 use crate::shared::error::{AppError, UserFacingError, UserFacingErrorCode};
+use crate::shared::filesystem::file_name;
 
 use super::application::{
     FilesFromPathsResult, IMAGE_EXTENSIONS, ImportProgress, OpenFilesResult, SkippedFile,
@@ -84,6 +85,7 @@ fn finalize_import(
         files: result.files,
         password_required: result.password_required,
         skipped_errors: skipped,
+        already_open: result.already_open,
     }
 }
 
@@ -110,14 +112,8 @@ fn empty_open_files_result() -> OpenFilesResult {
         files: vec![],
         password_required: vec![],
         skipped_errors: vec![],
+        already_open: vec![],
     }
-}
-
-fn path_file_name(path: &Path) -> String {
-    path.file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_string()
 }
 
 fn ensure_path_is_authorized(app: &tauri::AppHandle, path: &str) -> anyhow::Result<()> {
@@ -144,7 +140,7 @@ fn split_dropped_paths(
             authorized.push(path);
         } else {
             skipped.push(SkippedFile {
-                name: path_file_name(Path::new(&path)),
+                name: file_name(Path::new(&path)),
                 reason: SkippedFileReason::PathError,
                 detail: None,
             });
@@ -177,7 +173,7 @@ fn split_picked_files<E: std::fmt::Display>(
                 Err(error) => {
                     eprintln!("[warn] Failed to authorize selected file: {error}");
                     skipped.push(SkippedFile {
-                        name: path_file_name(&path),
+                        name: file_name(&path),
                         reason: SkippedFileReason::PathError,
                         detail: None,
                     });
@@ -209,28 +205,28 @@ pub(crate) fn authorize_picked_files(
 }
 
 #[tauri::command]
-/// Opens a native file picker dialog and imports the selected files.
+/// Opens a native file picker dialog and imports the selected files, or the one file it lets the
+/// user select when `multiple` is false.
 ///
 /// Import is performed on a blocking thread to avoid stalling the UI thread.
 pub async fn open_files_dialog(
     app: tauri::AppHandle,
     filter_label: String,
+    multiple: bool,
     registry: State<'_, SourceRegistry>,
 ) -> Result<OpenFilesResult, AppError> {
     let mut filter_exts = vec!["pdf"];
     filter_exts.extend_from_slice(IMAGE_EXTENSIONS);
 
-    let Some(files) = app
-        .dialog()
-        .file()
-        .add_filter(&filter_label, &filter_exts)
-        .blocking_pick_files()
-    else {
-        // User cancelled or dialog returned no selection
-        return Ok(empty_open_files_result());
+    let dialog = app.dialog().file().add_filter(&filter_label, &filter_exts);
+    let files = if multiple {
+        dialog.blocking_pick_files().unwrap_or_default()
+    } else {
+        dialog.blocking_pick_file().into_iter().collect()
     };
 
     if files.is_empty() {
+        // The user cancelled.
         return Ok(empty_open_files_result());
     }
 

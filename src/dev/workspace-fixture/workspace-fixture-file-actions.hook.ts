@@ -1,10 +1,17 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { useMemo } from 'react';
-import type { SourceFile, SourceTarget } from '@/capabilities/document-sources';
+import type { OpenFilesResult, SourceFile, SourceTarget } from '@/capabilities/document-sources';
 import type { WorkspaceApi } from '@/modules/merge/application';
 import type { FileEdits, FinalPage } from '@/modules/merge/model';
 import { FileEditsVO } from '@/modules/merge/model';
 import type { RotationDirection } from '@/shared/domain';
+
+const NO_FILES: OpenFilesResult = {
+    files: [],
+    passwordRequired: [],
+    skippedErrors: [],
+    alreadyOpen: [],
+};
 
 const CLOSED_PASSWORD_DIALOG = {
     open: false,
@@ -40,6 +47,8 @@ export function useWorkspaceFixtureFileActions({
             selectFile: (id: string) => {
                 setSelectedId(id);
             },
+            openSourceFiles: async () => NO_FILES,
+            openDroppedFiles: async () => NO_FILES,
             addFiles: async () => ({ files: [], skippedErrors: [] }),
             passwordDialog: CLOSED_PASSWORD_DIALOG,
             removeFile: (id: string) => {
@@ -80,7 +89,6 @@ export function useWorkspaceFixtureFileActions({
             focusFinalPageInDocument: (fileId: string, _target: SourceTarget) =>
                 setSelectedId(fileId),
             reorderFiles: (_fromId: string, _toId: string) => undefined,
-            isDragOver: false,
         }),
         [files, setEditsByFile, setFiles, setFinalPages, setSelectedId],
     );

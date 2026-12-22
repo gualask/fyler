@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use super::contracts::{PasswordProtectedFile, SkippedFile, SourceFile};
 use super::import_candidates::{ImportResults, collect_import_results, registered_file_from_path};
 use super::ports::{ImagePreviewBytes, SourceImport, SourceRegistration};
-use super::registry::SourceRegistry;
+use super::registry::{ImportReservation, SourceRegistry};
 
 /// Result of an import operation executed from filesystem paths.
 pub struct FilesFromPathsResult {
@@ -17,6 +17,8 @@ pub struct FilesFromPathsResult {
     pub password_required: Vec<PasswordProtectedFile>,
     /// Files that were skipped, plus a reason suitable for UI messaging.
     pub skipped: Vec<SkippedFile>,
+    /// IDs of the sources that were imported before and asked for again.
+    pub already_open: Vec<String>,
 }
 
 /// Progress for a filesystem import batch.
@@ -31,14 +33,20 @@ static IMPORT_POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
 struct ImportPathReservations<'registry> {
     registry: &'registry SourceRegistry,
     paths: Vec<String>,
+    already_open: Vec<String>,
     finished: bool,
 }
 
 impl<'registry> ImportPathReservations<'registry> {
     fn new(registry: &'registry SourceRegistry, paths: impl IntoIterator<Item = String>) -> Self {
+        let ImportReservation {
+            paths,
+            already_open,
+        } = registry.reserve_import_paths(paths);
         Self {
             registry,
-            paths: registry.reserve_import_paths(paths),
+            paths,
+            already_open,
             finished: false,
         }
     }
@@ -80,7 +88,7 @@ fn import_pool() -> &'static rayon::ThreadPool {
 
 /// Imports sources from paths into the registry and reports each completed candidate.
 ///
-/// Paths are deduplicated; already-registered paths are skipped.
+/// Paths are deduplicated; an already-registered path is not read again, and its source is reported.
 /// The callback can run concurrently on the dedicated import pool. Every completed count is
 /// reported once and includes skipped and password-protected files; consumers should tolerate
 /// out-of-order delivery.
@@ -94,7 +102,8 @@ where
     P: Fn(ImportProgress) + Sync,
     F: SourceImport,
 {
-    let reservations = ImportPathReservations::new(registry, paths);
+    let mut reservations = ImportPathReservations::new(registry, paths);
+    let already_open = std::mem::take(&mut reservations.already_open);
     let total = reservations.paths().len();
     on_progress(ImportProgress {
         completed: 0,
@@ -146,5 +155,6 @@ where
             .collect(),
         password_required,
         skipped,
+        already_open,
     })
 }

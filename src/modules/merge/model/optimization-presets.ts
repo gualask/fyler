@@ -6,6 +6,10 @@ import {
 import type { OptimizeOptions } from './merge.types';
 import type { BasicOptimizationPreset } from './optimization.types';
 
+/**
+ * The most careful of the presets that reduce images: whoever joins documents did not ask for
+ * smaller ones. Batch compression, whose purpose is the size, starts from `balanced`.
+ */
 export const DEFAULT_OPTIMIZATION_PRESET = 'light' as const;
 export const OPTIMIZATION_PRESETS = BASIC_COMPRESSION_PRESETS;
 

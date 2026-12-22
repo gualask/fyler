@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use anyhow::{Context, Result};
-use lopdf::{Document, Object, ObjectId};
+use lopdf::{Document, EncryptionState, Object, ObjectId, Permissions};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct DocumentGeometry(Vec<PageGeometry>);
@@ -24,6 +24,7 @@ pub(super) fn capture_geometry(document: &Document) -> Result<DocumentGeometry> 
 pub(super) fn validate_serialized_pdf(
     bytes: &[u8],
     expected: &DocumentGeometry,
+    protection: Option<&EncryptionState>,
     max_decompressed_stream_bytes: usize,
 ) -> Result<()> {
     let document = Document::load_mem_with_options(
@@ -31,12 +32,20 @@ pub(super) fn validate_serialized_pdf(
         lopdf::LoadOptions::with_max_decompressed_size(max_decompressed_stream_bytes),
     )
     .context("serialized PDF cannot be reopened")?;
+    anyhow::ensure!(
+        permissions(document.encryption_state.as_ref()) == permissions(protection),
+        "serialized PDF changed what its protection permits"
+    );
     let actual = capture_geometry(&document).context("serialized PDF page geometry is invalid")?;
     anyhow::ensure!(
         actual == *expected,
         "serialized PDF changed page count, dimensions, or rotations"
     );
     Ok(())
+}
+
+fn permissions(protection: Option<&EncryptionState>) -> Option<Permissions> {
+    protection.map(EncryptionState::permissions)
 }
 
 fn page_geometry(document: &Document, page_id: ObjectId) -> Result<PageGeometry> {

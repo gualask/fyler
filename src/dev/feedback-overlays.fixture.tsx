@@ -1,6 +1,7 @@
 import { ProgressModal, Toast } from '@/app/overlays';
 
-type FeedbackView = 'progress' | 'progress-indeterminate' | 'toast-success' | 'toast-warning';
+type FeedbackView =
+    'progress' | 'progress-indeterminate' | 'toast-success' | 'toast-warning' | 'toast-long';
 
 function getFeedbackView(search: string): FeedbackView {
     const view = new URLSearchParams(search).get('view');
@@ -9,7 +10,8 @@ function getFeedbackView(search: string): FeedbackView {
         view === 'progress' ||
         view === 'progress-indeterminate' ||
         view === 'toast-success' ||
-        view === 'toast-warning'
+        view === 'toast-warning' ||
+        view === 'toast-long'
     ) {
         return view;
     }
@@ -53,6 +55,9 @@ export function FeedbackOverlaysFixturePage() {
                         >
                             Toast warning
                         </a>
+                        <a href="/?dev=feedback-overlays&amp;view=toast-long" className="btn-ghost">
+                            Toast long
+                        </a>
                     </div>
                 </div>
             </div>
@@ -72,6 +77,12 @@ export function FeedbackOverlaysFixturePage() {
             ) : null}
             {view === 'toast-warning' ? (
                 <Toast tone="warning" message="Fixture warning toast message" />
+            ) : null}
+            {view === 'toast-long' ? (
+                <Toast
+                    tone="error"
+                    message='Fixture error toast message about "a_file_name_as_long_as_the_ones_a_scanner_or_a_bank_gives_to_its_documents_2026.pdf". It ends with what to do next.'
+                />
             ) : null}
         </>
     );

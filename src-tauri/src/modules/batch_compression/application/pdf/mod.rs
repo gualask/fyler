@@ -1,29 +1,30 @@
 //! Direct PDF compression that preserves the loaded document object graph.
 
-mod signature;
 mod validation;
 
 use anyhow::{Context, Result};
-use lopdf::{Document, LoadOptions};
+use lopdf::{Document, EncryptionState, LoadOptions};
 
 use crate::shared::{
+    pdf::metadata::needs_password,
     pdf::optimization::{
         OptimizationOptions, OptimizationSummary, cleanup_document, optimize_standalone_images,
     },
+    pdf::signature::contains_digital_signature,
     raster_compression::{
         CompressionPreset, MAX_RASTER_DECODE_BYTES, resolve_page_profile, should_keep_original,
     },
 };
 
-use signature::contains_digital_signature;
 use validation::{capture_geometry, validate_serialized_pdf};
 
 /// The extension that names a PDF, on a source and on its output.
 pub(crate) const PDF_EXTENSION: &str = "pdf";
 
-/// The largest PDF batch compression reads: over it a file is listed without its page count and
-/// a run fails it as too large. No other workflow sets a limit on the size of a PDF.
-pub(crate) const MAX_PDF_SOURCE_BYTES: u64 = 256 * 1024 * 1024;
+/// The largest PDF batch compression reads: over it a file is refused when it is selected. PDFs
+/// compressed together share it too, as `run/pdf_memory.rs` says. No other workflow sets a limit on
+/// the size of a PDF.
+pub(crate) const MAX_PDF_SOURCE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_PDF_DECOMPRESSED_STREAM_BYTES: usize = MAX_RASTER_DECODE_BYTES as usize;
 
 #[derive(Debug)]
@@ -36,12 +37,15 @@ pub(crate) struct StandalonePdfRequest<'a> {
 #[derive(Debug)]
 pub(crate) struct StandalonePdfOutput {
     pub bytes: Vec<u8>,
-    pub page_count: u32,
+    pub page_count: Option<u32>,
     pub optimization: OptimizationSummary,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PdfSkipReason {
+    /// The PDF does not open without a password. Batch compression asks for none, which would stop
+    /// a run over many files. The other workflows ask for it, and Create a PDF with a compressing
+    /// preset makes a smaller copy.
     Protected,
     DigitallySigned,
 }
@@ -64,9 +68,12 @@ pub(crate) fn compress_standalone_pdf(request: StandalonePdfRequest<'_>) -> Stan
 fn compress(request: StandalonePdfRequest<'_>) -> Result<StandalonePdfResult> {
     validate_source_size(request.source_bytes.len())?;
     let document = load_document(request.source_bytes)?;
-    let page_count = u32::try_from(document.get_pages().len()).unwrap_or(u32::MAX);
-    if let Some(skipped) = skip_result(&document, page_count) {
-        return Ok(skipped);
+    let PdfInspection {
+        page_count,
+        skip_reason,
+    } = inspect_document(&document);
+    if let Some(reason) = skip_reason {
+        return Ok(StandalonePdfResult::Skipped { reason, page_count });
     }
 
     let profile = resolve_page_profile(request.preset, request.jpeg_quality);
@@ -92,10 +99,30 @@ fn compress(request: StandalonePdfRequest<'_>) -> Result<StandalonePdfResult> {
     }))
 }
 
-/// The page count the file list shows for a PDF, loaded under the limits a run loads it with.
-pub(crate) fn inspected_page_count(source_bytes: &[u8]) -> Option<u32> {
-    let document = load_document(source_bytes).ok()?;
-    u32::try_from(document.get_pages().len()).ok()
+/// What a PDF tells before it is compressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PdfInspection {
+    /// Not known when the PDF does not open.
+    pub page_count: Option<u32>,
+    pub skip_reason: Option<PdfSkipReason>,
+}
+
+/// Inspects a PDF loaded under the limits a run loads it with.
+pub(crate) fn inspect_pdf(source_bytes: &[u8]) -> Result<PdfInspection> {
+    Ok(inspect_document(&load_document(source_bytes)?))
+}
+
+fn inspect_document(document: &Document) -> PdfInspection {
+    if needs_password(document) {
+        return PdfInspection {
+            page_count: None,
+            skip_reason: Some(PdfSkipReason::Protected),
+        };
+    }
+    PdfInspection {
+        page_count: u32::try_from(document.get_pages().len()).ok(),
+        skip_reason: contains_digital_signature(document).then_some(PdfSkipReason::DigitallySigned),
+    }
 }
 
 fn load_document(source_bytes: &[u8]) -> Result<Document> {
@@ -106,40 +133,44 @@ fn load_document(source_bytes: &[u8]) -> Result<Document> {
     .context("failed to load PDF")
 }
 
-fn skip_result(document: &Document, page_count: u32) -> Option<StandalonePdfResult> {
-    if document.trailer.get(b"Encrypt").is_ok() || document.was_encrypted() {
-        return Some(StandalonePdfResult::Skipped {
-            reason: PdfSkipReason::Protected,
-            page_count: None,
-        });
-    }
-    contains_digital_signature(document).then_some(StandalonePdfResult::Skipped {
-        reason: PdfSkipReason::DigitallySigned,
-        page_count: Some(page_count),
-    })
-}
-
 fn build_candidate(
     mut document: Document,
     options: &OptimizationOptions,
     source_size: usize,
 ) -> Result<(Vec<u8>, OptimizationSummary)> {
     let geometry = capture_geometry(&document)?;
+    let protection = document.encryption_state.clone();
     let optimization = optimize_standalone_images(&mut document, options)?;
     cleanup_document(&mut document);
     document.compress();
+    if let Some(protection) = &protection {
+        restore_protection(&mut document, protection)?;
+    }
 
     let mut candidate = Vec::with_capacity(source_size);
     document
         .save_to(&mut candidate)
         .context("failed to serialize compressed PDF")?;
-    validate_serialized_pdf(&candidate, &geometry, MAX_PDF_DECOMPRESSED_STREAM_BYTES)?;
+    validate_serialized_pdf(
+        &candidate,
+        &geometry,
+        protection.as_ref(),
+        MAX_PDF_DECOMPRESSED_STREAM_BYTES,
+    )?;
     Ok((candidate, optimization))
+}
+
+/// Puts back the passwords and the restrictions the PDF came with. It comes after every change to
+/// the objects, whose content is encrypted under the number each one has now.
+fn restore_protection(document: &mut Document, protection: &EncryptionState) -> Result<()> {
+    document
+        .encrypt(protection)
+        .context("failed to restore the protection of the PDF")
 }
 
 fn already_optimized(
     source_bytes: &[u8],
-    page_count: u32,
+    page_count: Option<u32>,
     optimization: OptimizationSummary,
 ) -> StandalonePdfResult {
     StandalonePdfResult::AlreadyOptimized(StandalonePdfOutput {

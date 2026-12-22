@@ -1,11 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use crate::modules::batch_compression::application::image::{
-    RasterFileFormat, StandaloneImageRequest, StandaloneImageResult, UnsupportedImageReason,
-    compress_standalone_image,
+    RasterFileFormat, StandaloneImageRequest, StandaloneImageResult, compress_standalone_image,
 };
 use crate::modules::batch_compression::application::pdf::{
-    MAX_PDF_SOURCE_BYTES, PdfSkipReason, StandalonePdfRequest, StandalonePdfResult,
+    MAX_PDF_SOURCE_BYTES, StandalonePdfOutput, StandalonePdfRequest, StandalonePdfResult,
     compress_standalone_pdf,
 };
 use crate::modules::batch_compression::application::session::RelevantSettings;
@@ -60,12 +59,7 @@ fn compress_source<F: BatchFileSystem>(
 pub(super) fn process_one<F: BatchFileSystem>(filesystem: &F, plan: WorkPlan) -> CompletedItem {
     let (original_bytes, produced) = match compress_source(filesystem, &plan) {
         Ok(compressed) => compressed,
-        Err(SourceReadError::TooLarge) => {
-            return failed_item(&plan, None, BatchFailureReason::SourceTooLarge);
-        }
-        Err(SourceReadError::Unreadable) => {
-            return failed_item(&plan, None, BatchFailureReason::SourceUnreadable);
-        }
+        Err(error) => return failed_item(&plan, None, error.into()),
     };
     let Produced::Output {
         bytes,
@@ -73,6 +67,7 @@ pub(super) fn process_one<F: BatchFileSystem>(filesystem: &F, plan: WorkPlan) ->
         original_dimensions,
         output_dimensions,
         page_count,
+        images_not_optimized,
         format,
     } = produced
     else {
@@ -133,6 +128,7 @@ pub(super) fn process_one<F: BatchFileSystem>(filesystem: &F, plan: WorkPlan) ->
             original_dimensions,
             output_dimensions,
             page_count,
+            images_not_optimized,
         },
         settings: plan.settings,
         owned_output: Some(committed_path),
@@ -147,10 +143,25 @@ enum Produced {
         original_dimensions: Option<PixelDimensions>,
         output_dimensions: Option<PixelDimensions>,
         page_count: Option<u32>,
+        images_not_optimized: Option<usize>,
         format: Option<RasterFileFormat>,
     },
     Skipped(BatchSkipReason, Option<u32>),
     Failed(BatchFailureReason),
+}
+
+fn pdf_output(output: StandalonePdfOutput, status: BatchFileStatus) -> Produced {
+    // The images left alone on purpose, as unsupported or risky, are no news for the user.
+    let not_optimized = output.optimization.failed_non_fatal;
+    Produced::Output {
+        bytes: output.bytes,
+        status,
+        original_dimensions: None,
+        output_dimensions: None,
+        page_count: output.page_count,
+        images_not_optimized: (not_optimized > 0).then_some(not_optimized),
+        format: None,
+    }
 }
 
 fn process_pdf(plan: &WorkPlan, source_bytes: &[u8]) -> Produced {
@@ -159,35 +170,13 @@ fn process_pdf(plan: &WorkPlan, source_bytes: &[u8]) -> Produced {
         preset: plan.request_settings.preset,
         jpeg_quality: plan.request_settings.jpeg_quality,
     }) {
-        StandalonePdfResult::Compressed(output) => {
-            let _optimization = output.optimization;
-            Produced::Output {
-                bytes: output.bytes,
-                status: BatchFileStatus::Compressed,
-                original_dimensions: None,
-                output_dimensions: None,
-                page_count: Some(output.page_count),
-                format: None,
-            }
-        }
+        StandalonePdfResult::Compressed(output) => pdf_output(output, BatchFileStatus::Compressed),
         StandalonePdfResult::AlreadyOptimized(output) => {
-            let _optimization = output.optimization;
-            Produced::Output {
-                bytes: output.bytes,
-                status: BatchFileStatus::AlreadyOptimized,
-                original_dimensions: None,
-                output_dimensions: None,
-                page_count: Some(output.page_count),
-                format: None,
-            }
+            pdf_output(output, BatchFileStatus::AlreadyOptimized)
         }
-        StandalonePdfResult::Skipped { reason, page_count } => Produced::Skipped(
-            match reason {
-                PdfSkipReason::Protected => BatchSkipReason::ProtectedPdf,
-                PdfSkipReason::DigitallySigned => BatchSkipReason::DigitallySignedPdf,
-            },
-            page_count,
-        ),
+        StandalonePdfResult::Skipped { reason, page_count } => {
+            Produced::Skipped(reason.into(), page_count)
+        }
         StandalonePdfResult::Failed => Produced::Failed(BatchFailureReason::CompressionFailed),
     }
 }
@@ -207,6 +196,7 @@ fn process_image(plan: &WorkPlan, source_bytes: &[u8], entry: DecodeEntry<'stati
             original_dimensions: Some(output.original_dimensions.into()),
             output_dimensions: Some(output.output_dimensions.into()),
             page_count: None,
+            images_not_optimized: None,
             format: Some(output.format),
         },
         StandaloneImageResult::AlreadyOptimized(output) => Produced::Output {
@@ -215,15 +205,11 @@ fn process_image(plan: &WorkPlan, source_bytes: &[u8], entry: DecodeEntry<'stati
             original_dimensions: Some(output.original_dimensions.into()),
             output_dimensions: Some(output.output_dimensions.into()),
             page_count: None,
+            images_not_optimized: None,
             format: Some(output.format),
         },
-        StandaloneImageResult::Unsupported { reason } => Produced::Skipped(
-            match reason {
-                UnsupportedImageReason::UnsupportedFormat => BatchSkipReason::UnsupportedFormat,
-                UnsupportedImageReason::AnimatedWebP => BatchSkipReason::AnimatedWebP,
-            },
-            None,
-        ),
+        StandaloneImageResult::Unsupported { reason } => Produced::Skipped(reason.into(), None),
+        StandaloneImageResult::TooLarge => Produced::Failed(BatchFailureReason::SourceTooLarge),
         StandaloneImageResult::Failed => Produced::Failed(BatchFailureReason::CompressionFailed),
     }
 }
@@ -267,6 +253,7 @@ fn failed_item(
             original_dimensions: None,
             output_dimensions: None,
             page_count: None,
+            images_not_optimized: None,
         },
         settings: plan.settings,
         owned_output: plan.previous_output.clone(),
@@ -292,6 +279,7 @@ pub(super) fn skipped_result(
         original_dimensions: None,
         output_dimensions: None,
         page_count: details.and_then(|(_, pages)| pages),
+        images_not_optimized: None,
     }
 }
 fn output_extension_matches_format(path: &Path, format: RasterFileFormat) -> bool {

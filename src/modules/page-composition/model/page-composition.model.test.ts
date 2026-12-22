@@ -51,6 +51,39 @@ describe('page composition model', () => {
         expect(ownedSourceIds(after)).toEqual(['document', 'raster-2']);
     });
 
+    it('keeps a PDF when another of its pages takes the place of the first', () => {
+        const pdf = file('document', 'pdf');
+        const before = pageCompositionReducer(EMPTY_PAGE_COMPOSITION, {
+            type: 'assign',
+            region: 'top',
+            source: { kind: 'pdf-page', file: pdf, pageNum: 1, rasterFile: file('raster-1') },
+        });
+        const after = pageCompositionReducer(before, {
+            type: 'assign',
+            region: 'top',
+            source: { kind: 'pdf-page', file: pdf, pageNum: 3, rasterFile: file('raster-3') },
+        });
+
+        expect(releasedSourceIds(before, after)).toEqual(['raster-1']);
+    });
+
+    it('keeps an image used on both sides until it leaves both', () => {
+        const source = { kind: 'image', file: file('card') } as const;
+        const front = pageCompositionReducer(EMPTY_PAGE_COMPOSITION, {
+            type: 'assign',
+            region: 'top',
+            source,
+        });
+        const both = pageCompositionReducer(front, { type: 'assign', region: 'bottom', source });
+        const back = pageCompositionReducer(both, { type: 'remove', region: 'top' });
+        const empty = pageCompositionReducer(back, { type: 'remove', region: 'bottom' });
+
+        expect(canExportComposition(both)).toBe(true);
+        expect(ownedSourceIds(both)).toEqual(['card']);
+        expect(releasedSourceIds(both, back)).toEqual([]);
+        expect(releasedSourceIds(back, empty)).toEqual(['card']);
+    });
+
     it('changes orientation without losing sources or rotations', () => {
         let composition = pageCompositionReducer(EMPTY_PAGE_COMPOSITION, {
             type: 'assign',

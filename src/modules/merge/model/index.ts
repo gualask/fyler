@@ -4,6 +4,7 @@ export type {
     FileEdits,
     FinalPage,
     ImageFit,
+    MergeResult,
 } from './merge.types';
 export type { BasicOptimizationPreset } from './optimization.types';
 export {

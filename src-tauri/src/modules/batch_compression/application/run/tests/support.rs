@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
-use lopdf::{Document, Object, Stream, dictionary};
+use lopdf::{Dictionary, Document, Object, Stream, dictionary};
 
 use super::*;
 
@@ -108,22 +108,21 @@ impl BatchFileSystem for MemoryFileSystem {
         Ok(bytes[..bytes.len().min(max_bytes)].to_vec())
     }
 
-    fn read_limited(&self, path: &Path, max_bytes: u64) -> Result<Vec<u8>, SourceReadError> {
+    fn source_size(&self, path: &Path) -> Result<u64, SourceReadError> {
         let state = self.state.lock().unwrap();
-        let bytes = state
-            .files
-            .get(path)
-            .cloned()
-            .ok_or(SourceReadError::Unreadable)?;
-        let size = state
+        let bytes = state.files.get(path).ok_or(SourceReadError::Unreadable)?;
+        Ok(state
             .reported_sizes
             .get(path)
             .copied()
-            .unwrap_or(bytes.len() as u64);
-        if size > max_bytes {
+            .unwrap_or(bytes.len() as u64))
+    }
+
+    fn read_limited(&self, path: &Path, max_bytes: u64) -> Result<Vec<u8>, SourceReadError> {
+        if self.source_size(path)? > max_bytes {
             return Err(SourceReadError::TooLarge);
         }
-        Ok(bytes)
+        Ok(self.state.lock().unwrap().files[path].clone())
     }
 
     fn commit(&self, path: &Path, bytes: &[u8], mode: OutputCommitMode) -> anyhow::Result<()> {
@@ -170,14 +169,71 @@ pub(super) fn jpeg() -> Vec<u8> {
 }
 
 pub(super) fn pdf(signed: bool) -> Vec<u8> {
+    let mut document = one_page_document(Vec::new());
+    if signed {
+        document.add_object(dictionary! {
+            "Type" => "Sig",
+            "ByteRange" => vec![0.into(), 10.into(), 20.into(), 30.into()],
+            "Contents" => Object::string_literal("signed"),
+        });
+    }
+    saved(document)
+}
+
+/// One page that shows as many images as asked, each larger than any preset keeps it.
+pub(super) fn pdf_with_images(count: usize) -> Vec<u8> {
+    let samples = (0..IMAGE_SIDE * IMAGE_SIDE * 3)
+        .map(|index| (index / 7) as u8)
+        .collect();
+    pdf_with_image_streams(count, Stream::new(image_dictionary(), samples))
+}
+
+/// The same page, with images whose data cannot be decoded.
+pub(super) fn pdf_with_damaged_images(count: usize) -> Vec<u8> {
+    let mut dictionary = image_dictionary();
+    dictionary.set("Filter", "DCTDecode");
+    pdf_with_image_streams(count, Stream::new(dictionary, b"not a JPEG".to_vec()))
+}
+
+/// The side of the images, drawn two inches wide.
+const IMAGE_SIDE: usize = 600;
+
+fn image_dictionary() -> Dictionary {
+    dictionary! {
+        "Type" => "XObject",
+        "Subtype" => "Image",
+        "Width" => IMAGE_SIDE as i64,
+        "Height" => IMAGE_SIDE as i64,
+        "ColorSpace" => "DeviceRGB",
+        "BitsPerComponent" => 8,
+    }
+}
+
+fn pdf_with_image_streams(count: usize, image: Stream) -> Vec<u8> {
+    saved(one_page_document(vec![image; count]))
+}
+
+fn saved(mut document: Document) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    document.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+fn one_page_document(images: Vec<Stream>) -> Document {
     let mut document = Document::with_version("1.5");
     let pages_id = document.new_object_id();
-    let content_id = document.add_object(Stream::new(dictionary! {}, Vec::new()));
+    let mut resources = Dictionary::new();
+    let mut content = String::new();
+    for (index, image) in images.into_iter().enumerate() {
+        resources.set(format!("Im{index}"), document.add_object(image));
+        content.push_str(&format!("q 144 0 0 144 10 10 cm /Im{index} Do Q\n"));
+    }
+    let content_id = document.add_object(Stream::new(dictionary! {}, content.into_bytes()));
     let page_id = document.add_object(dictionary! {
         "Type" => "Page",
         "Parent" => pages_id,
         "MediaBox" => vec![0.into(), 0.into(), 200.into(), 300.into()],
-        "Resources" => dictionary! {},
+        "Resources" => dictionary! { "XObject" => resources },
         "Contents" => content_id,
     });
     document.objects.insert(
@@ -193,16 +249,7 @@ pub(super) fn pdf(signed: bool) -> Vec<u8> {
         "Pages" => pages_id,
     });
     document.trailer.set("Root", catalog_id);
-    if signed {
-        document.add_object(dictionary! {
-            "Type" => "Sig",
-            "ByteRange" => vec![0.into(), 10.into(), 20.into(), 30.into()],
-            "Contents" => Object::string_literal("signed"),
-        });
-    }
-    let mut bytes = Vec::new();
-    document.save_to(&mut bytes).unwrap();
-    bytes
+    document
 }
 
 pub(super) fn settings(mode: StandaloneImageOutputMode) -> BatchCompressionSettings {

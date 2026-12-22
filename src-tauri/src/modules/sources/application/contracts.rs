@@ -51,6 +51,8 @@ pub struct PasswordProtectedFile {
 #[serde(rename_all = "snake_case")]
 pub enum SkippedFileReason {
     UnsupportedFormat,
+    /// A TIFF of several pages, of which only the first would be used.
+    MultiPageTiff,
     ReadError,
     PathError,
 }
@@ -73,6 +75,9 @@ pub struct OpenFilesResult {
     pub password_required: Vec<PasswordProtectedFile>,
     #[serde(rename = "skippedErrors")]
     pub skipped_errors: Vec<SkippedFile>,
+    #[serde(rename = "alreadyOpen")]
+    /// IDs of the sources that were imported before and chosen again.
+    pub already_open: Vec<String>,
 }
 
 /// Source contract tests stay next to the source-owned wire types.
@@ -84,6 +89,7 @@ mod tests {
     fn skipped_file_reasons_keep_the_wire_contract() {
         let cases = [
             (SkippedFileReason::UnsupportedFormat, "unsupported_format"),
+            (SkippedFileReason::MultiPageTiff, "multi_page_tiff"),
             (SkippedFileReason::ReadError, "read_error"),
             (SkippedFileReason::PathError, "path_error"),
         ];
@@ -112,6 +118,7 @@ mod tests {
             files: vec![source],
             password_required: vec![pending],
             skipped_errors: vec![],
+            already_open: vec!["source-0".to_string()],
         };
 
         assert_eq!(
@@ -130,7 +137,8 @@ mod tests {
                     "name": "locked.pdf",
                     "byteSize": 34
                 }],
-                "skippedErrors": []
+                "skippedErrors": [],
+                "alreadyOpen": ["source-0"]
             })
         );
     }

@@ -165,11 +165,6 @@ export function SupportDialog({
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.2 }}
-                    onMouseDown={(event) => {
-                        if (event.target === event.currentTarget) {
-                            onClose();
-                        }
-                    }}
                 >
                     <SupportDialogPanel
                         snapshot={snapshot}

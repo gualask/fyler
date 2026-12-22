@@ -207,7 +207,7 @@ function PickerActions({
                 onClick={onCancel}
                 disabled={status === 'confirming'}
             >
-                {t('pageComposition.cancel')}
+                {t('dialogs.cancel')}
             </button>
             <button
                 type="button"

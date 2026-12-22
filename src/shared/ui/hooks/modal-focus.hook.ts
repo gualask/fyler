@@ -1,4 +1,6 @@
-import { type RefObject, useEffect } from 'react';
+import { type RefObject, useEffect, useEffectEvent } from 'react';
+
+import { openModal } from './open-modals';
 
 const FOCUSABLE_SELECTOR = [
     'a[href]',
@@ -36,10 +38,16 @@ function backwardTabTarget(
         : null;
 }
 
-function forwardTabTarget(focusables: HTMLElement[], activeElement: HTMLElement | null) {
+function forwardTabTarget(
+    focusables: HTMLElement[],
+    activeElement: HTMLElement | null,
+    container: HTMLElement,
+) {
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
-    return activeElement === last ? first : null;
+    return activeElement === last || !activeElement || !container.contains(activeElement)
+        ? first
+        : null;
 }
 
 function tabFocusTarget(event: KeyboardEvent, container: HTMLElement) {
@@ -49,7 +57,7 @@ function tabFocusTarget(event: KeyboardEvent, container: HTMLElement) {
     const activeElement = currentFocusedElement();
     return event.shiftKey
         ? backwardTabTarget(focusables, activeElement, container)
-        : forwardTabTarget(focusables, activeElement);
+        : forwardTabTarget(focusables, activeElement, container);
 }
 
 function handleModalKeyDown(
@@ -77,7 +85,16 @@ interface Options {
     onEscape?: () => void;
 }
 
+/**
+ * Makes an element the dialog on top while it is `active`: it takes the focus and keeps it, Esc
+ * calls `onEscape`, and the focus goes back where it was once the dialog closes. Every dialog uses
+ * it, which is also how the rest of the window knows that it is covered.
+ */
 export function useModalFocus({ active = true, containerRef, onEscape }: Options) {
+    const handleKeyDown = useEffectEvent((event: KeyboardEvent, container: HTMLElement) =>
+        handleModalKeyDown(event, container, onEscape),
+    );
+
     useEffect(() => {
         if (!active) return;
 
@@ -90,18 +107,14 @@ export function useModalFocus({ active = true, containerRef, onEscape }: Options
             focusInitialElement(container);
         });
 
-        function handleKeyDown(event: KeyboardEvent) {
-            handleModalKeyDown(event, container, onEscape);
-        }
-
-        container.addEventListener('keydown', handleKeyDown);
+        const closeModal = openModal({ onKeyDown: (event) => handleKeyDown(event, container) });
 
         return () => {
             window.cancelAnimationFrame(frame);
-            container.removeEventListener('keydown', handleKeyDown);
-            if (previousFocus?.isConnected) {
+            const wasOnTop = closeModal();
+            if (wasOnTop && previousFocus?.isConnected) {
                 previousFocus.focus();
             }
         };
-    }, [active, containerRef, onEscape]);
+    }, [active, containerRef]);
 }

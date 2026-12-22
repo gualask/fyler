@@ -3,12 +3,15 @@ use lopdf::Document as PdfDoc;
 use super::contracts::ExportItem;
 use crate::modules::sources::{RegisteredSource, SourceLookup};
 use crate::shared::error::{UserFacingError, UserFacingErrorCode};
+use crate::shared::pdf::metadata::needs_password;
+use crate::shared::pdf::signature::contains_digital_signature;
 
 /// In-memory cache for a loaded PDF source during a single export.
 ///
 /// `memo` maps source object IDs to destination object IDs so repeated references are copied once.
 pub(super) struct CachedPdfSource {
     pub(super) doc: PdfDoc,
+    pub(super) is_signed: bool,
     pub(super) memo: std::collections::HashMap<lopdf::ObjectId, lopdf::ObjectId>,
 }
 
@@ -36,11 +39,19 @@ fn resolve_source<R: SourceLookup>(
     file_id: &str,
 ) -> anyhow::Result<RegisteredSource> {
     registry.get(file_id).ok_or_else(|| {
-        anyhow::Error::new(UserFacingError::with_meta(
+        anyhow::Error::new(UserFacingError::about_source(
             UserFacingErrorCode::SourceNotFound,
-            serde_json::json!({ "fileId": file_id }),
+            file_id,
         ))
     })
+}
+
+/// The file of a source was fine when it was added, and an export can no longer read it.
+pub(super) fn unreadable_source_error(file_id: &str) -> anyhow::Error {
+    anyhow::Error::new(UserFacingError::about_source(
+        UserFacingErrorCode::SourceUnreadable,
+        file_id,
+    ))
 }
 
 pub(super) fn resolve_cached_source<'cache, 'request, R: SourceLookup>(
@@ -65,12 +76,14 @@ pub(super) fn load_cached_pdf_source<'a>(
             Some(password) => PdfDoc::load_with_password(&source.original_path, password),
             None => PdfDoc::load(&source.original_path),
         }
-        .map_err(|_| {
-            anyhow::Error::new(UserFacingError::new(UserFacingErrorCode::OpenPdfFailed))
-        })?;
+        .ok()
+        // Replaced meanwhile by one that asks for another password: it loads without its pages.
+        .filter(|doc| !needs_password(doc))
+        .ok_or_else(|| unreadable_source_error(file_id))?;
         cache.insert(
             file_id.to_owned(),
             CachedPdfSource {
+                is_signed: contains_digital_signature(&doc),
                 doc,
                 memo: std::collections::HashMap::new(),
             },

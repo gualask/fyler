@@ -27,7 +27,6 @@ export function settingsFingerprint(
 ): string {
     const stableSkip = skipFingerprint(source.result);
     if (stableSkip) return stableSkip;
-    if (source.kind === 'unsupported') return 'unsupported';
     if (source.kind === 'pdf') {
         return `pdf|${settings.preset}|q:${settings.jpegQuality}`;
     }
