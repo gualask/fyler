@@ -43,6 +43,17 @@ This design avoids building many intermediate documents and merging them later.
 The main advantage is lower peak memory and fewer structural transformations
 that can accidentally drop inherited properties.
 
+### What an export says about its sources
+
+An original can be moved, replaced, or damaged after it was added. When Create a PDF or a front/back
+document cannot read one, the export stops and the message names the file. The backend tells it only
+by its ID (`source_unreadable`) and the frontend adds the name (`withSourceName` in
+`src/shared/errors/app-error.ts`), so that the name reaches the screen and not the bug report.
+
+A digital signature holds only for the exact file that was signed. Create a PDF takes the pages of a
+signed PDF, and once the export is done says that the signatures are not valid in the new one. What
+the other workflows do, and why, is in `src-tauri/src/shared/pdf/signature.rs`.
+
 ### Copying a PDF page correctly
 
 PDF pages can inherit properties from their page tree parents. To avoid
@@ -119,6 +130,13 @@ other decoded formats take the conservative lossless-or-unknown path.
 
 The policy does not try to preserve original bytes. It preserves the **content
 class** of the source whenever the preset asks for conservative behavior.
+
+### Files with several pictures
+
+An animated GIF, PNG, or WebP is used for its first picture, which stands for the rest. The first
+page of a document does not: a TIFF with several pages is refused at import instead of losing the
+others in silence. A thumbnail or a transparency mask inside a TIFF is not a page
+(`is_multi_page_tiff` in `src-tauri/src/shared/raster_compression/source/tiff.rs`).
 
 ### Preset behavior
 
@@ -212,12 +230,19 @@ This is a deliberate simplification:
 This choice is acceptable for the current product shape, but it should be
 revisited if Fyler later supports richer compositing scenarios.
 
-### Target-DPI resizing for imported image pages
+### Target-DPI resizing
 
-A compressing preset carries a target DPI, and imported image pages can be downscaled to it before
-encoding. An export request names a preset and never a DPI of its own.
+A compressing preset carries a target DPI. An export request names a preset and never a DPI of its
+own.
 
-The target size is derived from:
+An image is reduced only when the page draws it at more than 25 DPI over the target, and then down
+to the target: closer than that, the picture would get softer to save next to nothing. One rule
+decides for the images imported in Create a PDF and front/back PDFs and for the
+[images already embedded in PDFs](#layout-aware-resizing)
+(`src-tauri/src/shared/pdf/resolution.rs`). A front/back JPEG is a single picture of the whole page,
+drawn at the target DPI.
+
+For an imported image, the target size is derived from:
 
 - the selected image fit mode (`fit`, `contain`, `cover`)
 - the resulting drawn size in PDF points
@@ -252,8 +277,9 @@ drawn on the final page and derives the effective DPI from:
 - source pixel dimensions
 - drawn size in PDF points
 
-This allows the optimizer to reduce only genuinely oversized images and avoid
-destroying already small assets.
+The lowest one, where the image is drawn largest, goes through the [rule on the target
+DPI](#target-dpi-resizing). This allows the optimizer to reduce only genuinely oversized images and
+avoid destroying already small assets.
 
 ### Supported embedded-image scope
 
@@ -306,9 +332,10 @@ size is discarded instead of replacing the source stream for no reason.
 ## Front/back document output
 
 The front/back workflow requires both A4 regions to contain either an imported image or one selected
-PDF page. A selected PDF page is first rendered to a bounded JPEG raster and registered as a
-temporary source. The backend owns the authoritative portrait or landscape A4 geometry and applies
-the same compression settings to both regions.
+PDF page. A region takes one file at a time, and the same file can be on both sides. A selected PDF
+page is first rendered to a bounded JPEG raster and registered as a temporary source. The backend
+owns the authoritative portrait or landscape A4 geometry and applies the same compression settings
+to both regions.
 
 PDF output uses the positioned-image composer and the compatibility-first atomic save path. JPEG
 output renders the same layout directly to one raster file, in sRGB because the two images can come
@@ -321,21 +348,33 @@ Batch compression allocates collision-safe output names before starting work and
 two sources concurrently. Every source produces an independent `compressed`, `already optimized`,
 `skipped`, or `failed` result.
 
-A source larger than 256 MiB, or 64 MiB for WebP, is not read and fails as too large. The limits of
-images are in `src-tauri/src/shared/raster_compression/source/limits.rs` and hold for every
+A file of a type batch compression does not take never enters the list. One of the right type that
+would have no output enters it already marked with the reason, and no run is asked for it: a PDF that
+needs a password, that is digitally signed, or that is over the size limit, an animated image, a file
+that cannot be read or whose content is of another type (`inspect_source` in
+`src-tauri/src/modules/batch_compression/application/inspection.rs`). A run repeats these checks,
+because a file can change after it is selected.
+
+A PDF larger than 512 MiB, or an image larger than 256 MiB, 64 MiB for WebP, is not read. The limits
+of images are in `src-tauri/src/shared/raster_compression/source/limits.rs` and hold for every
 workflow. The one of PDFs is `MAX_PDF_SOURCE_BYTES` in
 `src-tauri/src/modules/batch_compression/application/pdf/mod.rs` and belongs to batch compression
-alone: Create-a-PDF and front/back set no PDF size limit.
+alone: Create-a-PDF and front/back set no PDF size limit. Two PDFs are compressed together only when
+their sizes add up to no more than that limit.
 
 For PDFs, the standalone optimizer applies the selected image-optimization policy, removes
 unreferenced objects, renumbers the remaining object graph, and compresses eligible unfiltered
 streams without changing page order. It keeps the original file unless the candidate is at least 5%
-smaller. Password-protected and digitally signed PDFs are skipped.
+smaller. Digitally signed PDFs are skipped, and so are the ones that need a password. A PDF whose
+protection only restricts what a reader may do opens without one: it is compressed, then encrypted
+again with the passwords and the permissions it came with. The result says how many images should
+have been optimized and could not be; the images left alone on purpose are not counted.
 
 For raster images, JPEG, PNG, static WebP, and BMP are supported. Images may keep their supported
-source format or convert to JPEG; conversion flattens transparency onto the selected background.
-Animated WebP is skipped. When keeping the source format, Fyler retains the original bytes if the
-encoded candidate would not be meaningfully smaller.
+source format or convert to JPEG; conversion flattens transparency onto the selected background. An
+animated PNG or WebP is skipped, since an output would keep only its first picture. When keeping the
+source format, Fyler retains the original bytes if the encoded candidate would not be meaningfully
+smaller.
 
 ## Presets
 

@@ -80,7 +80,7 @@ use fixture data attributes only for readiness and action completion. The fixtur
 | `?dev=preview-modal` | Opens the browser-safe preview modal fixture. Use `&pages=1` for the single-page variant. |
 | `?dev=support-dialog` | Opens the support dialog fixture. |
 | `?dev=tutorial-overlay` | Opens the tutorial overlay fixture. Use `&step=0..6` to inspect targets. |
-| `?dev=feedback-overlays` | Opens feedback overlay fixtures. Use `&view=progress`, `progress-indeterminate`, `toast-success`, or `toast-warning`. |
+| `?dev=feedback-overlays` | Opens feedback overlay fixtures. Use `&view=progress`, `progress-indeterminate`, `toast-success`, `toast-warning`, or `toast-long`. |
 | `?dev=final-document` | Opens the populated final-document fixture. |
 | `?dev=page-picker` | Opens the PDF page-picker fixture. Use `&mode=image` for the image panel. |
 | `?dev=update-dialog` | Opens the update dialog fixture. Use `&view=workflow-open`, `installing`, or `error` for alternate states. |
@@ -147,12 +147,13 @@ This section is the coverage map for frontend review. It does not track pass or 
 | Area | Flow / Action | Real Trigger | Integration / Side effect |
 | --- | --- | --- | --- |
 | Workspace | Open files from dialog | Header / empty state -> `Add files` | `open_files_dialog`, loading, skipped-file classification |
-| Workspace | Drag and drop files into app | Drag files from desktop into the window | `tauri://drag-*` events, `open_files_from_paths`, first-file selection |
+| Workspace | Drag and drop files into app | Drag files from desktop into the window | `tauri://drag-*` events, `open_files_from_paths`, first-file selection, same diagnostics as `Add files` |
+| Workspace | Drag files while a dialog is open | Any dialog of the three workflows, then drag files over the window | no drop hint, a drop does nothing |
 | Workspace | Remove single file | File list -> `Remove file` | `release_sources` for removed file |
 | Workspace | Clear full session | File list -> `Clear all` | release all sources, reset selections and composition |
 | Workspace | Reorder source files | Drag within source file list | local reorder, focus, selection |
 | Navigation | Open each workflow | Task home -> workflow card | active window profile and workflow-owned state |
-| Navigation | Return to task home | Workflow header -> back | discard confirmation when required, source release, always-on-top reset |
+| Navigation | Return to task home | Workflow header -> back | discard confirmation when required (batch compression: only with files still to compress), source release, always-on-top reset |
 | Window | Toggle always on top | Workflow header -> `Keep on top` | native `setAlwaysOnTop`, pressed state shared across workflows and cleared on return to task selection |
 | Settings | Toggle theme | `Settings` -> `Theme` | theme preference persistence |
 | Settings | Change accent color | `Settings` -> accent | accent persistence |
@@ -177,13 +178,17 @@ This section is the coverage map for frontend review. It does not track pass or 
 | Export | Cancel save dialog | `Export PDF` then cancel | `save_pdf_dialog`, loading cleanup |
 | Export | Successful export | Export with valid composition | `merge_pdfs`, progress events, success toast |
 | Export | Export with optimization warning | Export with image that triggers warning | diagnostics warning, warning toast |
+| Export | Export pages of a signed PDF | Create a PDF with a digitally signed PDF | warning toast about the signatures, also together with the optimization warning |
+| Export | Export after an original was moved | Move or rename a source file, then export, in Create a PDF and front/back | error toast with the file name, no name in the diagnostics |
 | Export | Export error path | Merge / write error path | `showError`, clear loading, diagnostics |
-| Front/back | Add image source | Front or back region -> choose/drop image | source registration and composition update |
+| Front/back | Add image source | Front or back region -> choose/drop image | source registration and composition update; a drop of several files loads none |
+| Front/back | Use a file on both sides | Second region -> choose/drop the file of the first | a PDF opens its pages without asking for the password, an image is placed at once |
 | Front/back | Select a PDF page | Front or back region -> choose PDF | PDF page picker, raster registration, source ownership |
 | Front/back | Adjust composition | Rotate, swap, or change orientation | authoritative A4 preview geometry refresh |
 | Front/back | Export PDF | Output format -> PDF -> export | page-composition progress and atomic PDF write |
 | Front/back | Export JPEG | Output format -> JPEG -> export | raster export and selected quality settings |
-| Batch compression | Add mixed sources | Choose/drop PDFs and images | source inspection, duplicate filtering, preview loading |
+| Batch compression | Add mixed sources | Choose/drop PDFs and images | source inspection, duplicate filtering, preview loading; a foreign file type gives a toast only, a file that cannot be compressed enters already marked |
+| Batch compression | Clear the list | Source list -> `Clear all` | confirmation only with files still to compress |
 | Batch compression | Choose destination | Destination -> choose folder | destination authorization |
 | Batch compression | Run batch | Compression settings -> Compress | bounded parallel processing and per-file completion events |
 | Batch compression | Review mixed outcomes | Completed run | compressed, already optimized, skipped, and failed result states |

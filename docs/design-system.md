@@ -47,6 +47,17 @@ These classes define the common shell for overlays and modal surfaces:
 
 Use them for confirmation dialogs, support/update overlays, tutorial cards, and progress overlays. Keep feature-specific layout, sizing, and semantics in the consuming component.
 
+### Dialog behavior
+
+- Every dialog calls `useModalFocus`. It moves the focus into the dialog and keeps it there, sends
+  Esc to the dialog on top wherever the focus is, and gives the focus back at the end.
+- A question before something is lost uses `ConfirmDialog`: the focus starts on "Cancel".
+- A click outside closes only a dialog that shows something and holds nothing the user typed or has
+  to decide: today that is the preview alone.
+- While a dialog is open, files dragged over the window show no drop hint and dropping them does
+  nothing. A workflow gets this by listening with `useFileDrag`, which knows the open dialogs from
+  `useModalFocus`.
+
 ### Action primitives
 
 Buttons live in `src/shared/ui/primitives.css` as semantic class primitives:

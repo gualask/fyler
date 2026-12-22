@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 2.2.0 - 2026-12-22
+
+### Added
+
+- Front/back documents can use the same file on both sides, such as two pages of one PDF, and another
+  page of the PDF that is already on a side. A protected PDF asks for its password only once.
+- Batch compression accepts PDFs that open without a password but restrict printing, copying, or
+  editing. The compressed copy keeps the same restrictions.
+
 ### Improved
 
 - Importing and batch compressing several images is faster: Fyler now works on more than one at a
@@ -20,6 +29,30 @@
 - Images with transparency inside a PDF are now compressed too: their colors are, while what makes
   them transparent stays exact.
 - JPEG previews, and JPEG images reduced inside a PDF, stay closer to the original picture.
+- Front/back documents take one file for each side: the file picker selects only one, and dropping
+  several files loads none and says why. Before, the others were ignored without a word.
+- An animated WebP can be added to Create a PDF and front/back documents, which use its first
+  picture, as they do for animated GIF and PNG images.
+- Batch compression accepts PDFs up to 512 MB, twice as before, and names the limit when a PDF is over
+  it.
+- Batch compression says as soon as a file is added why it cannot be compressed, instead of after the
+  run. A file of an unsupported type no longer enters the list.
+- Batch compression shows the pages of each PDF and, after the run, how many of its images could not
+  be optimized.
+- When Create a PDF or a front/back document cannot read one of its files any more, the message says
+  which one.
+- Create a PDF warns that digital signatures are not valid in the new PDF, when it used pages of a
+  signed one.
+- Images only slightly over the resolution of the chosen preset keep all their detail in Create a PDF
+  and front/back PDFs. Before, only the images already inside a PDF did.
+- Batch compression asks before leaving or clearing the list when some files are still to compress.
+- The questions that Fyler asks before losing something look and work the same everywhere: they start
+  on "Cancel", are read out by screen readers, and a click outside no longer closes them. A click
+  outside no longer closes the bug report either, which lost what you had written.
+- Bug-report diagnostics also include the files dropped on Create a PDF, and a failure to choose the
+  destination folder of batch compression.
+- The button that removes a file says which one, in the lists of Create a PDF and batch compression,
+  both to a screen reader and in its tooltip.
 
 ### Fixed
 
@@ -34,6 +67,20 @@
   masks were compressed as if they were photos.
 - Fixed images stored with PNG row filters inside a PDF being left out of compression and, in Create
   a PDF, reported as not optimized.
+- Fixed a TIFF with several pages entering a document with its first page only: it is now refused,
+  with the reason.
+- Fixed batch compression turning an animated PNG into a still image: it is now skipped, like an
+  animated WebP.
+- Fixed batch compression saying only that an image with too many pixels could not be compressed: it
+  now says that the file is too large.
+- Fixed the macOS panels to open and save files always being in English: they now follow the language
+  of the Mac, when it is one of those Fyler speaks.
+- Fixed files dropped on the window being added behind an open dialog.
+- Fixed Esc and Tab no longer working in a dialog after a click outside it.
+- Fixed long messages being cut off at the bottom of the window. They also stay on screen longer.
+- Fixed a failed save of the bug-report diagnostics damaging the file it was replacing.
+- Fixed two texts of the Italian interface: the page of a PDF in front/back documents was read out in
+  English by screen readers, and the button that selects all pages did not agree with "pagine".
 
 ## 2.1.0 - 2026-12-19
 

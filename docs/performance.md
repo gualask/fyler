@@ -147,9 +147,11 @@ path produces an RGB JPEG preview, flattening transparency on white when needed.
 
 Batch compression uses a dedicated two-thread Rayon pool. This bounds CPU and memory pressure while
 still allowing independent files to progress concurrently; images among them also pass the
-[decode gate](#decoding-images-together). Output paths are planned before parallel
-work begins, and one completion event is emitted per source so the UI can update without polling or
-waiting for the entire batch.
+[decode gate](#decoding-images-together), and PDFs share a limit on their total size
+(`src-tauri/src/modules/batch_compression/application/run/pdf_memory.rs`). A PDF waits for that
+limit outside the pool: a pool thread that waited could be the one the other PDF needs to finish.
+Output paths are planned before parallel work begins, and one completion event is emitted per source
+so the UI can update without polling or waiting for the entire batch.
 
 Raster compression also compares a source-format candidate with the original bytes. If rewriting
 would not produce a meaningful reduction, the original is retained and reported as already

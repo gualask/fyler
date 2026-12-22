@@ -48,7 +48,7 @@ boundary.
 
 `AppContent` navigates between the task home and one active workflow. It mounts no workflow state
 itself. Each workflow owns its providers and releases its sources when the user returns home;
-editable work requires discard confirmation.
+editable work requires discard confirmation, and in batch compression so do files still to compress.
 
 ### Dependency rules
 
@@ -104,17 +104,18 @@ Every module has the same three layers, each a file or a folder by its size:
 ### Modules
 
 - `modules/sources/` owns the registry of imported sources and their lifecycle: import, unlock,
-  preview bytes, and release. Another workflow adds a source it generated through
-  `register_generated_source`, and the registry deletes that file on release.
+  preview bytes, and release. It reads a path once: an import that asks for it again gets the ID of
+  the source, which page composition uses again and merge ignores. Another workflow adds a source it
+  generated through `register_generated_source`, and the registry deletes that file on release.
 - `modules/merge/` owns merge wire contracts, export orchestration, source caching, and merge
   phase ranges.
 - `modules/page_composition/` owns the fixed A4 layout contract, authoritative preview geometry,
   validation, export orchestration, and page-composition phases. It registers a confirmed
   PDF-page raster as a generated source.
-- `modules/batch_compression/` owns what is read when a file is selected, batch planning,
-  collision-safe output naming, run/session idempotency, per-file results, and the compression of
-  one standalone PDF or image. The image formats it takes and its source size limits are written
-  once in its application layer.
+- `modules/batch_compression/` owns what is read when a file is selected and why it is refused, batch
+  planning, collision-safe output naming, run/session idempotency, per-file results, and the
+  compression of one standalone PDF or image. The image formats it takes and its source size limits
+  are written once in its application layer.
 - `modules/settings/` owns settings payload sanitization and its persistence port.
 - `modules/support/` owns support policy, diagnostics metadata, its text-writer port, and the
   addresses of the GitHub pages Fyler opens. The frontend names the page, never an address.
@@ -122,12 +123,16 @@ Every module has the same three layers, each a file or a folder by its size:
 ### Shared
 
 - `shared/pdf/` contains workflow-neutral composition, image embedding, metadata, and
-  optimization. Its `QuarterTurn` is the one rotation value every workflow reads from the wire.
+  optimization. It also owns how a PDF that needs a password (`metadata.rs`) or that is digitally
+  signed (`signature.rs`) is recognized, and the resolution of a drawn image with the rule on when it
+  is reduced (`resolution.rs`). Its `QuarterTurn` is the one rotation value every workflow reads from
+  the wire.
 - `shared/raster_compression/` owns source inspection, raster decode and the memory budget it runs
   within, color profiles, compression profiles, image previews, and the file encoders.
 - `shared/filesystem/` owns output-path authorization and `write_through_sibling`, the one way a
   file reaches its destination: it is written whole into a temporary file in the same directory,
-  which takes the destination in a single step on every platform.
+  which takes the destination in a single step on every platform. `file_name` gives the name of a
+  file as text, also when it is not valid Unicode.
 - `shared/error/` and `shared/operation_progress.rs` contain the stable errors and the
   cross-workflow operation-progress envelope.
 

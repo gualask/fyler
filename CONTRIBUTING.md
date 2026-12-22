@@ -60,7 +60,8 @@ cargo test -q --manifest-path src-tauri/Cargo.toml
 
 During development, `pnpm test:watch` runs frontend tests in watch mode. Add or update English and
 Italian messages together; `pnpm i18n:check` rejects mismatched dictionaries and unsafe translation
-usage.
+usage. A new language is also declared in `src-tauri/Info.plist`, or macOS keeps its Open and Save
+panels in English.
 
 ## Change expectations
 

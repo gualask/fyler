@@ -86,10 +86,12 @@ Fyler is available in English and Italian, with light and dark themes and three 
 ## Supported files
 
 The PDF creation and front/back workflows accept PDF, PNG, JPEG, GIF, TIFF, WebP, BMP, ICO, TGA,
-and QOI files.
+and QOI files. An animated image gives its first picture; a TIFF with several pages is not imported.
 
-Batch compression supports PDF, JPEG, PNG, static WebP, and BMP. Password-protected or digitally
-signed PDFs and animated WebP files are reported as skipped instead of being modified.
+Batch compression supports PDF, JPEG, PNG, WebP, and BMP. PDFs that need a password, digitally
+signed PDFs, animated images, and PDFs over 512 MB are marked as skipped as soon as you add them, with
+the reason. A PDF that opens without a password but restricts printing or copying is compressed and
+keeps its restrictions.
 
 ## Privacy
 
