@@ -24,7 +24,7 @@ impl PngRows {
     /// Takes the rows out of a PNG file, or nothing when it holds another kind of pixels or its
     /// metadata turns them.
     ///
-    /// The rows are not decoded, so damage inside them goes unnoticed.
+    /// The rows are not decoded: whoever takes them from a source has to check that they can be.
     pub(crate) fn read(png: &[u8]) -> Option<Self> {
         let (kind, header, mut rest) = split_chunk(png.strip_prefix(SIGNATURE)?)?;
         if kind != b"IHDR" {
@@ -59,6 +59,13 @@ impl PngRows {
             color,
             deflated,
         })
+    }
+
+    /// Whether the file hardly compressed its rows, as programs that save in a hurry do.
+    ///
+    /// The rows of a photograph take about half of its raw size.
+    pub(crate) fn are_loosely_packed(&self) -> bool {
+        self.deflated.len() as u64 > self.color.byte_size(self.width, self.height) / 10 * 9
     }
 
     /// Encodes a gray or RGB raster with a filter chosen for each row, or gives nothing when the

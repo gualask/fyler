@@ -18,7 +18,8 @@ mod metadata;
 mod webp;
 
 use gate::DecodePermit;
-pub(super) use gate::{DecodeEntry, MAX_CONCURRENT_DECODES, enter_image_decode};
+pub(super) use gate::MAX_CONCURRENT_DECODES;
+pub(crate) use gate::{DecodeEntry, enter_image_decode};
 use generic::load_generic_source_image;
 use jpeg::load_jpeg_source_image;
 pub(super) use limits::{MAX_IMAGE_DIMENSION, validate_image_dimensions};
@@ -48,8 +49,10 @@ pub(crate) struct SourceImageDescriptor {
     /// The size of the source once oriented, also when it is decoded smaller.
     pub(crate) width: u32,
     pub(crate) height: u32,
-    /// The profile of the decoded pixels, once they are RGB.
+    /// The profile of the decoded pixels. Without one they are read as sRGB.
     pub(crate) color_profile: Option<ColorProfile>,
+    /// The profile of the samples in the file, also when the decode converted them to sRGB.
+    pub(crate) stored_profile: Option<ColorProfile>,
 }
 
 /// A decoded source, with the share of the decode budget its pixels take while they are used.
@@ -132,15 +135,18 @@ pub(crate) fn with_source_image<T>(
     operation(image, descriptor)
 }
 
-/// Runs an operation on a source already in memory, like [`with_source_image`].
+/// Runs an operation on a source that the caller read itself, like [`with_source_image`].
+///
+/// The caller takes `entry` before it reads the source: that keeps the bytes of many sources from
+/// waiting in memory for their turn.
 pub(crate) fn with_source_image_bytes<T>(
+    entry: DecodeEntry<'static>,
     bytes: &[u8],
     format: ImageFormat,
     target: impl FnOnce(u32, u32) -> Option<(u32, u32)>,
     operation: impl FnOnce(DynamicImage, SourceImageDescriptor) -> Result<T>,
 ) -> Result<T> {
-    let (image, descriptor, _permit) =
-        load_source_image_bytes(bytes, format, enter_image_decode(), target)?;
+    let (image, descriptor, _permit) = load_source_image_bytes(bytes, format, entry, target)?;
     operation(image, descriptor)
 }
 

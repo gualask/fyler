@@ -1,5 +1,16 @@
 use image::{DynamicImage, RgbImage, RgbaImage};
 
+/// Flattens an image against white. A gray one stays gray, since white is a gray too.
+pub(crate) fn flatten_to_white(img: DynamicImage) -> DynamicImage {
+    let is_gray = !img.color().has_color();
+    let rgb = DynamicImage::from(flatten_to_white_rgb(img));
+    if is_gray {
+        rgb.into_luma8().into()
+    } else {
+        rgb
+    }
+}
+
 /// Flattens an image against white and returns eight-bit RGB pixels.
 pub(crate) fn flatten_to_white_rgb(img: DynamicImage) -> RgbImage {
     flatten_to_rgb(img, [255, 255, 255])
@@ -37,9 +48,9 @@ pub(crate) fn flatten_to_rgb(img: DynamicImage, background: [u8; 3]) -> RgbImage
 
 #[cfg(test)]
 mod tests {
-    use image::{DynamicImage, RgbaImage};
+    use image::{DynamicImage, GrayAlphaImage, RgbaImage};
 
-    use super::{flatten_to_rgb, flatten_to_white_rgb};
+    use super::{flatten_to_rgb, flatten_to_white, flatten_to_white_rgb};
 
     #[test]
     fn half_transparent_pixels_are_composited_over_white() {
@@ -49,6 +60,18 @@ mod tests {
         let flattened = flatten_to_white_rgb(image);
 
         assert_eq!(flattened.get_pixel(0, 0).0, [127, 159, 255]);
+    }
+
+    #[test]
+    fn a_gray_image_on_white_stays_gray() {
+        let image = GrayAlphaImage::from_pixel(1, 1, image::LumaA([64, 128]));
+
+        let flattened = flatten_to_white(image.into());
+
+        assert_eq!(
+            flattened,
+            DynamicImage::from(image::GrayImage::from_pixel(1, 1, image::Luma([159])))
+        );
     }
 
     #[test]

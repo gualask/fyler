@@ -10,6 +10,7 @@ use super::plan::{OptimizationPlan, build_plan, should_keep_original, usages_for
 use super::raster::{decode_masked_raster, decode_raster};
 use super::rewrite::rewrite_as_jpeg;
 use super::{OptimizationOptions, OptimizationSummary};
+use crate::shared::raster_compression::RasterColor;
 
 const MAX_BATCH_TASKS: usize = 64;
 const MAX_BATCH_ESTIMATED_BYTES: usize = 256 * 1024 * 1024;
@@ -41,12 +42,17 @@ struct CandidateTask {
 
 impl CandidateTask {
     fn estimated_bytes(&self) -> usize {
-        let components = self.candidate.color_space.raster_color().components()
-            + usize::from(self.soft_mask.is_some());
-        let decoded_bytes = (self.candidate.width as usize)
-            .saturating_mul(self.candidate.height as usize)
-            .saturating_mul(components);
-        self.stream.content.len().max(decoded_bytes)
+        let ImageCandidate { width, height, .. } = self.candidate;
+        let color = self.candidate.color_space.raster_color();
+        let mask_color = self.soft_mask.as_ref().map(|_| RasterColor::Gray);
+        let decoded_bytes: u64 = std::iter::once(color)
+            .chain(mask_color)
+            .map(|color| color.byte_size(width, height))
+            .sum();
+        self.stream
+            .content
+            .len()
+            .max(usize::try_from(decoded_bytes).unwrap_or(usize::MAX))
     }
 }
 

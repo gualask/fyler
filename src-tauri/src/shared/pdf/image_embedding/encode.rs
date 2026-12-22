@@ -1,8 +1,8 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use image::DynamicImage;
 
 use crate::shared::raster_compression::{
-    ColorProfile, JpegColor, PngRows, Raster, encode_jpeg, flatten_to_white_rgb,
+    ColorProfile, JpegColor, PngRows, Raster, encode_jpeg, flatten_to_white,
 };
 
 use super::policy::{ImageEmbedDecision, PdfImageEncoding};
@@ -10,24 +10,25 @@ use super::xobject::{EmbeddedImageXObject, ImageColorSpace, ImageData};
 
 /// Encodes a decoded image according to the provided embedding decision.
 ///
-/// `color_profile` describes its pixels once they are RGB.
+/// `color_profile` describes its pixels. A gray image stays gray.
 pub(super) fn prepare_pdf_image(
     img: DynamicImage,
     decision: ImageEmbedDecision,
     resize_to: Option<(u32, u32)>,
     color_profile: Option<ColorProfile>,
 ) -> Result<EmbeddedImageXObject> {
-    let rgb = if decision.flatten_alpha {
-        flatten_to_white_rgb(img)
+    let opaque = if decision.flatten_alpha {
+        flatten_to_white(img)
     } else {
-        img.into_rgb8()
+        img
     };
-    let raster = Raster::from_rgb_image(rgb).resize(resize_to)?;
+    let raster = Raster::from_image(opaque).resize(resize_to)?;
 
     Ok(EmbeddedImageXObject {
         width_px: raster.width(),
         height_px: raster.height(),
-        color_space: ImageColorSpace::Rgb,
+        color_space: ImageColorSpace::of(raster.color())
+            .context("a PDF has no color space for the image")?,
         color_profile,
         data: match decision.encoding {
             PdfImageEncoding::Lossless => encode_lossless(raster)?,
@@ -35,7 +36,7 @@ pub(super) fn prepare_pdf_image(
                 raster.data(),
                 raster.width(),
                 raster.height(),
-                JpegColor::Rgb,
+                JpegColor::of(raster.color()).context("a JPEG cannot hold the image")?,
                 quality,
             )?),
         },

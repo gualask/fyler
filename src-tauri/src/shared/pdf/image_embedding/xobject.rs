@@ -17,7 +17,7 @@ impl ImageColorSpace {
         match color {
             RasterColor::Gray => Some(Self::Gray),
             RasterColor::Rgb => Some(Self::Rgb),
-            RasterColor::Rgba | RasterColor::Cmyk => None,
+            RasterColor::GrayAlpha | RasterColor::Rgba | RasterColor::Cmyk => None,
         }
     }
 

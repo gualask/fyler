@@ -3,30 +3,11 @@
 use std::io::{BufRead, Seek};
 
 use anyhow::{Context, Result};
-use image::{DynamicImage, GenericImageView, ImageDecoder, ImageReader, RgbImage, RgbaImage};
+use image::{DynamicImage, GenericImageView, ImageDecoder, ImageReader};
 
 use super::limits::{MAX_RASTER_DECODE_BYTES, validate_image_dimensions};
 use super::{DecodeEntry, LoadedImage, SourceImageDescriptor, source_format};
-use crate::shared::raster_compression::{ColorProfile, ProfiledSamples, RasterColor};
-
-/// Gives gray pixels the look their profile describes, which would be lost once they are RGB.
-fn gray_as_srgb(image: DynamicImage, profile: &ColorProfile) -> Result<DynamicImage> {
-    let (width, height) = image.dimensions();
-    let converted = if image.color().has_alpha() {
-        let Some(conversion) = profile.to_srgb(ProfiledSamples::GrayAlpha) else {
-            return Ok(image);
-        };
-        let samples = conversion.apply(&image.into_luma_alpha8())?;
-        RgbaImage::from_raw(width, height, samples).map(DynamicImage::from)
-    } else {
-        let Some(conversion) = profile.to_srgb(ProfiledSamples::Gray) else {
-            return Ok(image);
-        };
-        let samples = conversion.apply(&image.into_luma8())?;
-        RgbImage::from_raw(width, height, samples).map(DynamicImage::from)
-    };
-    converted.context("Failed to build the buffer of a converted image")
-}
+use crate::shared::raster_compression::{ColorProfile, RasterColor};
 
 pub(super) fn load_generic_source_image<R: BufRead + Seek>(
     reader: ImageReader<R>,
@@ -52,13 +33,19 @@ pub(super) fn load_generic_source_image<R: BufRead + Seek>(
         decoder.total_bytes(),
     );
     let mut image = DynamicImage::from_decoder(decoder).context("Failed to decode image")?;
-    let color_profile = if image.color().has_color() {
-        icc.and_then(|icc| ColorProfile::read(icc, RasterColor::Rgb))
+    let is_gray = !image.color().has_color();
+    let stored_color = if is_gray {
+        RasterColor::Gray
     } else {
-        if let Some(profile) = icc.and_then(|icc| ColorProfile::read(icc, RasterColor::Gray)) {
-            image = gray_as_srgb(image, &profile)?;
+        RasterColor::Rgb
+    };
+    let stored_profile = icc.and_then(|icc| ColorProfile::read(icc, stored_color));
+    let color_profile = match &stored_profile {
+        Some(profile) if is_gray => {
+            image = profile.gray_as_srgb(image)?;
+            None
         }
-        None
+        profile => profile.clone(),
     };
     image.apply_orientation(orientation);
     let (width, height) = image.dimensions();
@@ -70,6 +57,7 @@ pub(super) fn load_generic_source_image<R: BufRead + Seek>(
         width,
         height,
         color_profile,
+        stored_profile,
     };
     Ok((image, descriptor, permit))
 }

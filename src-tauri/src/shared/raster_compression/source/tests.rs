@@ -1,13 +1,15 @@
+use super::generic::load_generic_source_image;
 use super::{
-    SourceImageFormat, source_format, source_image_dimensions, source_image_format,
-    with_source_image,
+    SourceImageFormat, enter_image_decode, image_decode_limits, source_format,
+    source_image_dimensions, source_image_format, with_source_image,
 };
 use crate::shared::raster_compression::{ColorProfile, JpegColor, encode_jpeg};
 use anyhow::Context;
 use image::{
-    DynamicImage, GenericImageView, GrayImage, ImageEncoder, ImageFormat, RgbImage,
+    DynamicImage, GenericImageView, GrayImage, ImageEncoder, ImageFormat, ImageReader, RgbImage,
     codecs::png::PngEncoder,
 };
+use std::io::Cursor;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -207,7 +209,8 @@ fn a_decoded_source_keeps_the_look_its_profile_describes() -> anyhow::Result<()>
         .map_err(|error| anyhow::anyhow!("{error}"))?;
 
     // Red keeps its samples along with their profile. The others end up in sRGB, where the middle
-    // of the dark gray is darker and the inks that print nothing leave the paper white.
+    // of the dark gray is darker and the inks that print nothing leave the paper white. The file
+    // describes its samples all the same.
     let dark = 100;
     let cases = [
         (
@@ -215,19 +218,22 @@ fn a_decoded_source_keeps_the_look_its_profile_describes() -> anyhow::Result<()>
             with_profile(jpeg(&red, JpegColor::Rgb)?, &p3)?,
             red,
             Some(&p3),
+            Some(&p3),
         ),
         (
             "RGB PNG",
             png(RgbImage::from_pixel(32, 16, image::Rgb(red)).into(), &p3)?,
             red,
             Some(&p3),
+            Some(&p3),
         ),
-        ("WebP", red_webp, red, Some(&p3)),
+        ("WebP", red_webp, red, Some(&p3), Some(&p3)),
         (
             "gray JPEG",
             with_profile(jpeg(&[128], JpegColor::Luma)?, &gray)?,
             [dark; 3],
             None,
+            Some(&gray),
         ),
         (
             "gray PNG",
@@ -237,28 +243,32 @@ fn a_decoded_source_keeps_the_look_its_profile_describes() -> anyhow::Result<()>
             )?,
             [dark; 3],
             None,
+            Some(&gray),
         ),
         (
             "CMYK JPEG, colored inks",
             with_profile(jpeg(&[200, 40, 90, 0], JpegColor::Cmyk)?, &ink)?,
             [255; 3],
             None,
+            Some(&ink),
         ),
         (
             "CMYK JPEG, black ink",
             with_profile(jpeg(&[0, 0, 0, 255], JpegColor::Cmyk)?, &ink)?,
             [0; 3],
             None,
+            Some(&ink),
         ),
         (
             "RGB JPEG with the profile of a gray",
             with_profile(jpeg(&red, JpegColor::Rgb)?, &gray)?,
             red,
             None,
+            None,
         ),
     ];
     let folder = tempfile::tempdir()?;
-    for (name, bytes, expected, profile) in cases {
+    for (name, bytes, expected, profile, stored) in cases {
         let path = folder.path().join(name);
         std::fs::write(&path, bytes)?;
         with_source_image(
@@ -266,6 +276,12 @@ fn a_decoded_source_keeps_the_look_its_profile_describes() -> anyhow::Result<()>
             |_, _| None,
             |image, descriptor| {
                 assert_eq!(descriptor.color_profile.as_ref(), profile, "{name}");
+                assert_eq!(descriptor.stored_profile.as_ref(), stored, "{name}");
+                assert_eq!(
+                    !image.color().has_color(),
+                    name.starts_with("gray"),
+                    "{name}"
+                );
                 let pixel = image.into_rgb8().get_pixel(8, 8).0;
                 assert!(
                     (0..3).all(|channel| pixel[channel].abs_diff(expected[channel]) <= 6),
@@ -274,6 +290,30 @@ fn a_decoded_source_keeps_the_look_its_profile_describes() -> anyhow::Result<()>
                 Ok(())
             },
         )?;
+    }
+    Ok(())
+}
+
+/// A PNG compresses its profile: a small file can hold one that fills the memory.
+#[test]
+fn a_png_profile_that_inflates_over_the_limit_is_left_out() -> anyhow::Result<()> {
+    let mut icc = ColorProfile::display_p3().icc().to_vec();
+    icc.resize(1024 * 1024, 0);
+    let mut png = Vec::new();
+    let mut encoder = PngEncoder::new(&mut png);
+    encoder.set_icc_profile(icc.clone())?;
+    RgbImage::new(2, 2).write_with_encoder(encoder)?;
+    let mut tight = image::Limits::default();
+    tight.max_alloc = Some(64 * 1024);
+    assert!(png.len() < 64 * 1024);
+
+    for (limits, expected) in [(image_decode_limits(), Some(icc.as_slice())), (tight, None)] {
+        let mut reader = ImageReader::with_format(Cursor::new(&png), ImageFormat::Png);
+        reader.limits(limits);
+        let (_, descriptor, _permit) = load_generic_source_image(reader, enter_image_decode())?;
+
+        let stored = descriptor.stored_profile.as_ref();
+        assert_eq!(stored.map(ColorProfile::icc), expected);
     }
     Ok(())
 }

@@ -48,7 +48,7 @@ pub fn decode_masked_raster(
 
 fn decode_raw(stream: &Stream, candidate: &ImageCandidate) -> Result<Raster> {
     let color = candidate.color_space.raster_color();
-    let expected_len = candidate.width as usize * candidate.height as usize * color.components();
+    let expected_len = usize::try_from(color.byte_size(candidate.width, candidate.height))?;
     // The limit also holds before the row filters of a PNG are undone, which take a byte per row.
     let raw = stream.get_plain_content_with_limit(expected_len + candidate.height as usize)?;
     if raw.len() != expected_len {

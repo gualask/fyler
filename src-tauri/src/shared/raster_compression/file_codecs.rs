@@ -11,9 +11,11 @@ use super::{ColorProfile, Raster, RasterColor};
 
 pub(crate) fn encode_png(raster: &Raster, profile: Option<&ColorProfile>) -> Result<Vec<u8>> {
     let color = match raster.color() {
+        RasterColor::Gray => ExtendedColorType::L8,
+        RasterColor::GrayAlpha => ExtendedColorType::La8,
         RasterColor::Rgb => ExtendedColorType::Rgb8,
         RasterColor::Rgba => ExtendedColorType::Rgba8,
-        _ => anyhow::bail!("PNG output requires RGB or RGBA pixels"),
+        RasterColor::Cmyk => anyhow::bail!("a PNG cannot hold CMYK pixels"),
     };
     let mut encoded = Vec::new();
     let mut encoder =

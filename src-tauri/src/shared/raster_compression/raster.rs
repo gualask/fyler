@@ -1,11 +1,12 @@
 use anyhow::Result;
-use image::{RgbImage, RgbaImage};
+use image::{DynamicImage, RgbImage};
 
 use super::resize::resize_interleaved;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RasterColor {
     Gray,
+    GrayAlpha,
     Rgb,
     Rgba,
     Cmyk,
@@ -16,9 +17,15 @@ impl RasterColor {
     pub(crate) fn components(self) -> usize {
         match self {
             Self::Gray => 1,
+            Self::GrayAlpha => 2,
             Self::Rgb => 3,
             Self::Rgba | Self::Cmyk => 4,
         }
+    }
+
+    /// How many bytes the samples of a raster take.
+    pub(crate) fn byte_size(self, width: u32, height: u32) -> u64 {
+        (u64::from(width) * u64::from(height)).saturating_mul(self.components() as u64)
     }
 }
 
@@ -46,9 +53,17 @@ impl Raster {
         Self::new(width, height, RasterColor::Rgb, image.into_raw())
     }
 
-    pub(crate) fn from_rgba_image(image: RgbaImage) -> Self {
-        let (width, height) = image.dimensions();
-        Self::new(width, height, RasterColor::Rgba, image.into_raw())
+    /// Takes the pixels of an image with no more channels than it has: as RGB, a gray one would
+    /// repeat every sample three times.
+    pub(crate) fn from_image(image: DynamicImage) -> Self {
+        let (width, height) = (image.width(), image.height());
+        let (color, data) = match (image.color().has_color(), image.color().has_alpha()) {
+            (false, false) => (RasterColor::Gray, image.into_luma8().into_raw()),
+            (false, true) => (RasterColor::GrayAlpha, image.into_luma_alpha8().into_raw()),
+            (true, false) => (RasterColor::Rgb, image.into_rgb8().into_raw()),
+            (true, true) => (RasterColor::Rgba, image.into_rgba8().into_raw()),
+        };
+        Self::new(width, height, color, data)
     }
 
     /// Reduces the raster. A larger size is refused: it would add bytes without adding detail.
@@ -108,7 +123,30 @@ impl Raster {
 
 #[cfg(test)]
 mod tests {
+    use image::{DynamicImage, GrayAlphaImage, GrayImage, RgbImage, RgbaImage};
+
     use super::{Raster, RasterColor};
+
+    #[test]
+    fn an_image_gives_no_more_channels_than_it_has() {
+        for (image, color) in [
+            (DynamicImage::from(GrayImage::new(3, 2)), RasterColor::Gray),
+            (DynamicImage::new_luma16(3, 2), RasterColor::Gray),
+            (GrayAlphaImage::new(3, 2).into(), RasterColor::GrayAlpha),
+            (RgbImage::new(3, 2).into(), RasterColor::Rgb),
+            (RgbaImage::new(3, 2).into(), RasterColor::Rgba),
+        ] {
+            let raster = Raster::from_image(image);
+
+            assert_eq!(raster.color(), color);
+            assert_eq!(raster.data().len() as u64, color.byte_size(3, 2));
+        }
+    }
+
+    #[test]
+    fn a_size_too_large_to_count_is_the_largest_one() {
+        assert_eq!(RasterColor::Rgba.byte_size(u32::MAX, u32::MAX), u64::MAX);
+    }
 
     #[test]
     fn resize_preserves_color_and_uses_target_dimensions() -> anyhow::Result<()> {

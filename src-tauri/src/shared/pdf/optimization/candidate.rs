@@ -1,7 +1,7 @@
 use lopdf::{Document as PdfDoc, Object, ObjectId, Stream};
 
 use crate::shared::pdf::image_xobject::{is_image, is_imported_image};
-use crate::shared::raster_compression::{RasterColor, validate_raster_layout};
+use crate::shared::raster_compression::{JpegSource, RasterColor, validate_raster_layout};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// How the samples of an image are laid out, whether or not a profile says what they look like.
@@ -93,7 +93,7 @@ fn soft_mask(
     }
     Ok(Some(SoftMask {
         object_id,
-        source_encoding: source_encoding(object)?,
+        source_encoding: source_encoding(doc, object)?,
     }))
 }
 
@@ -175,7 +175,35 @@ fn image_color_space(
     }
 }
 
-fn source_encoding(obj: &Object) -> Result<SourceEncoding, CandidateSkipReason> {
+/// Reads how the PDF says that the colors of a JPEG are stored, when it does.
+fn declared_color_differences(doc: &PdfDoc, image: &Stream) -> Option<bool> {
+    let parameters = match image.dict.get_deref(b"DecodeParms", doc).ok()? {
+        Object::Array(filters) => doc.dereference(filters.first()?).ok()?.1,
+        parameters => parameters,
+    };
+    let transform = parameters
+        .as_dict()
+        .ok()?
+        .get_deref(b"ColorTransform", doc)
+        .ok()?;
+    Some(transform.as_i64().ok()? != 0)
+}
+
+/// Whether the PDF says nothing about the colors of a JPEG that its decoder would not know.
+///
+/// The decoder reads the JPEG alone. Where the PDF says something else, it would take the colors
+/// for others, and the rewritten image would keep them.
+fn jpeg_colors_are_certain(doc: &PdfDoc, image: &Stream) -> bool {
+    let Some(declared) = declared_color_differences(doc, image) else {
+        return true;
+    };
+    JpegSource::read(&image.content).is_ok_and(|jpeg| {
+        jpeg.stores_color_differences()
+            .is_none_or(|stored| stored == declared)
+    })
+}
+
+fn source_encoding(doc: &PdfDoc, obj: &Object) -> Result<SourceEncoding, CandidateSkipReason> {
     let stream = obj
         .as_stream()
         .map_err(|_| CandidateSkipReason::Unsupported)?;
@@ -186,7 +214,8 @@ fn source_encoding(obj: &Object) -> Result<SourceEncoding, CandidateSkipReason> 
     match filters.as_slice() {
         [] => Ok(SourceEncoding::Raw),
         [b"FlateDecode"] | [b"LZWDecode"] | [b"ASCII85Decode"] => Ok(SourceEncoding::Raw),
-        [b"DCTDecode"] => Ok(SourceEncoding::Jpeg),
+        [b"DCTDecode"] if jpeg_colors_are_certain(doc, stream) => Ok(SourceEncoding::Jpeg),
+        [b"DCTDecode"] => Err(CandidateSkipReason::Risky),
         _ => Err(CandidateSkipReason::Unsupported),
     }
 }
@@ -230,7 +259,7 @@ pub fn discover_candidate(
     Some(image_color_space(doc, obj).and_then(|color_space| {
         validate_raster_layout(width, height, color_space.raster_color())
             .map_err(|_| CandidateSkipReason::Risky)?;
-        source_encoding(obj).map(|encoding| ImageCandidate {
+        source_encoding(doc, obj).map(|encoding| ImageCandidate {
             object_id,
             width,
             height,

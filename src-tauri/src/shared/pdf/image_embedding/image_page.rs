@@ -10,7 +10,7 @@ use super::{DocumentProfiles, ImageEmbeddingOptions, ImageFit, QuarterTurn};
 use crate::shared::raster_compression::with_source_image;
 
 mod passthrough;
-use passthrough::{try_prepare_original_page, try_prepare_positioned_original};
+use passthrough::read_original;
 
 const IMAGE_NAME: &str = "Im0";
 
@@ -53,22 +53,23 @@ pub(crate) fn prepare_image_page(
     quarter_turns: QuarterTurn,
     optimize: &ImageEmbeddingOptions,
 ) -> Result<ImagePage> {
-    if let Some((layout, original)) =
-        try_prepare_original_page(path, image_fit, quarter_turns, optimize)
+    let page_layout = |width, height| compute_image_export_layout(width, height, image_fit);
+    let drawn_size_pt = |width, height| {
+        let layout = page_layout(width, height);
+        (layout.draw_width_pt, layout.draw_height_pt)
+    };
+    if let Some((original, (width, height))) =
+        read_original(path, quarter_turns, optimize, drawn_size_pt)
     {
         return Ok(ImagePage {
-            layout,
+            layout: page_layout(width, height),
             quarter_turns,
             image: original.prepare()?,
         });
     }
 
-    let page_layout = |width, height| compute_image_export_layout(width, height, image_fit);
     let (image, (width, height)) =
-        prepare_decoded_image(path, quarter_turns, optimize, |width, height| {
-            let layout = page_layout(width, height);
-            (layout.draw_width_pt, layout.draw_height_pt)
-        })?;
+        prepare_decoded_image(path, quarter_turns, optimize, drawn_size_pt)?;
     Ok(ImagePage {
         layout: page_layout(width, height),
         quarter_turns: QuarterTurn::Identity,
@@ -138,19 +139,12 @@ pub(super) fn prepare_positioned_image(
     draw_width_pt: f64,
     draw_height_pt: f64,
 ) -> Result<(EmbeddedImageXObject, QuarterTurn)> {
-    if let Some(positioned) = try_prepare_positioned_original(
-        path,
-        quarter_turns,
-        optimize,
-        draw_width_pt,
-        draw_height_pt,
-    ) {
-        return Ok(positioned);
+    let drawn_size_pt = |_, _| (draw_width_pt, draw_height_pt);
+    if let Some((original, _)) = read_original(path, quarter_turns, optimize, drawn_size_pt) {
+        return Ok((original, quarter_turns));
     }
 
-    let (image, _) = prepare_decoded_image(path, quarter_turns, optimize, |_, _| {
-        (draw_width_pt, draw_height_pt)
-    })?;
+    let (image, _) = prepare_decoded_image(path, quarter_turns, optimize, drawn_size_pt)?;
     Ok((image, QuarterTurn::Identity))
 }
 

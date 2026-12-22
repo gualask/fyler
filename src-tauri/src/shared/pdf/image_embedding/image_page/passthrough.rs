@@ -1,33 +1,51 @@
-//! Sources whose encoded data becomes the image of a page as it is, without a decode.
+//! Sources whose encoded data becomes the image of a page as it is.
 
-use super::{EmbeddedImageXObject, ImageExportPreviewLayout, resize_to_target_dpi};
+use image::ImageFormat;
+
+use super::{EmbeddedImageXObject, resize_to_target_dpi};
 use crate::shared::pdf::image_embedding::{
-    ImageEmbeddingOptions, ImageFit, QuarterTurn,
-    layout::compute_image_export_layout,
+    ImageEmbeddingOptions, QuarterTurn,
     policy::stays_lossless,
     xobject::{ImageColorSpace, ImageData},
 };
 use crate::shared::raster_compression::{
-    ColorProfile, JpegSource, PngRows, SourceImageFormat, source_image_format,
+    JpegSource, PngRows, SourceImageFormat, enter_image_decode, source_image_format,
+    with_source_image_bytes,
 };
 
-/// Reads a source as the image of a page, when the page can hold its data as the file does.
+/// Reads a source as the image of a page, when the page can hold its data as the file does. The
+/// size of the turned source comes along.
 ///
 /// The format comes from the content of the file, whatever its name says. A picture that its
-/// metadata turns is not taken: readers of a PDF do not look for that either.
-fn read_original(path: &str, optimize: &ImageEmbeddingOptions) -> Option<EmbeddedImageXObject> {
-    let read = match source_image_format(path).ok()? {
-        SourceImageFormat::Jpeg if optimize.jpeg_quality.is_none() => original_jpeg,
-        SourceImageFormat::Png if stays_lossless(SourceImageFormat::Png, optimize.preset) => {
-            original_png
-        }
-        _ => return None,
+/// metadata turns is not taken: readers of a PDF do not look for that either. Nor is one that the
+/// size `drawn_size_pt` gives would reduce.
+pub(super) fn read_original(
+    path: &str,
+    quarter_turns: QuarterTurn,
+    optimize: &ImageEmbeddingOptions,
+    drawn_size_pt: impl Fn(u32, u32) -> (f64, f64),
+) -> Option<(EmbeddedImageXObject, (u32, u32))> {
+    let keeps_size = |width, height| {
+        let (width, height) = quarter_turns.rotated_dimensions(width, height);
+        let (draw_width_pt, draw_height_pt) = drawn_size_pt(width, height);
+        resize_to_target_dpi(width, height, optimize, draw_width_pt, draw_height_pt).is_none()
     };
-    read(std::fs::read(path).ok()?)
+    let image = match source_image_format(path).ok()? {
+        SourceImageFormat::Jpeg if optimize.jpeg_quality.is_none() => {
+            original_jpeg(path).filter(|image| keeps_size(image.width_px, image.height_px))
+        }
+        SourceImageFormat::Png if stays_lossless(SourceImageFormat::Png, optimize.preset) => {
+            original_png(path, keeps_size)
+        }
+        _ => None,
+    }?;
+    let turned_size = quarter_turns.rotated_dimensions(image.width_px, image.height_px);
+    Some((image, turned_size))
 }
 
 /// Takes a JPEG that PDF readers can decode.
-fn original_jpeg(file: Vec<u8>) -> Option<EmbeddedImageXObject> {
+fn original_jpeg(path: &str) -> Option<EmbeddedImageXObject> {
+    let file = std::fs::read(path).ok()?;
     let source = JpegSource::read(&file).ok()?;
     if !source.is_widely_readable() || source.is_turned() {
         return None;
@@ -43,43 +61,27 @@ fn original_jpeg(file: Vec<u8>) -> Option<EmbeddedImageXObject> {
     })
 }
 
-/// Takes the rows of a PNG, which a PDF reads the way they are stored.
-fn original_png(file: Vec<u8>) -> Option<EmbeddedImageXObject> {
+/// Takes the rows of a PNG, which a PDF reads the way they are stored, unless the file hardly
+/// compressed them.
+fn original_png(
+    path: &str,
+    keeps_size: impl FnOnce(u32, u32) -> bool,
+) -> Option<EmbeddedImageXObject> {
+    let entry = enter_image_decode();
+    let file = std::fs::read(path).ok()?;
     let rows = PngRows::read(&file)?;
-    let profile = ColorProfile::of_png(&file, rows.color);
-    EmbeddedImageXObject::from_png_rows(rows, profile)
-}
-
-pub(super) fn try_prepare_positioned_original(
-    path: &str,
-    quarter_turns: QuarterTurn,
-    optimize: &ImageEmbeddingOptions,
-    draw_width_pt: f64,
-    draw_height_pt: f64,
-) -> Option<(EmbeddedImageXObject, QuarterTurn)> {
-    let xobject = read_original(path, optimize).filter(|xobject| {
-        let (width, height) = quarter_turns.rotated_dimensions(xobject.width_px, xobject.height_px);
-        resize_to_target_dpi(width, height, optimize, draw_width_pt, draw_height_pt).is_none()
-    })?;
-    Some((xobject, quarter_turns))
-}
-
-pub(super) fn try_prepare_original_page(
-    path: &str,
-    image_fit: ImageFit,
-    quarter_turns: QuarterTurn,
-    optimize: &ImageEmbeddingOptions,
-) -> Option<(ImageExportPreviewLayout, EmbeddedImageXObject)> {
-    let xobject = read_original(path, optimize)?;
-    let (width, height) = quarter_turns.rotated_dimensions(xobject.width_px, xobject.height_px);
-    let layout = compute_image_export_layout(width, height, image_fit);
-    resize_to_target_dpi(
-        width,
-        height,
-        optimize,
-        layout.draw_width_pt,
-        layout.draw_height_pt,
+    if rows.are_loosely_packed() || !keeps_size(rows.width, rows.height) {
+        return None;
+    }
+    // Decoded only to know that the rows are sound: a damaged file is left to the decode of every
+    // other source, which reports it.
+    let profile = with_source_image_bytes(
+        entry,
+        &file,
+        ImageFormat::Png,
+        |_, _| None,
+        |_, source| Ok(source.stored_profile),
     )
-    .is_none()
-    .then_some((layout, xobject))
+    .ok()?;
+    EmbeddedImageXObject::from_png_rows(rows, profile)
 }

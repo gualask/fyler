@@ -74,12 +74,14 @@ pub(super) fn load_webp_source_image(
     );
     image.apply_orientation(orientation);
 
+    let profile = webp_color_profile(bytes);
     let descriptor = SourceImageDescriptor {
         format: SourceImageFormat::WebP,
         has_alpha: image.color().has_alpha(),
         width,
         height,
-        color_profile: webp_color_profile(bytes),
+        color_profile: profile.clone(),
+        stored_profile: profile,
     };
     Ok((image, descriptor, permit))
 }

@@ -7,7 +7,8 @@ use crate::shared::raster_compression::{
 };
 
 use anyhow::Context;
-use image::{RgbImage, RgbaImage};
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::{ImageEncoder, RgbImage, RgbaImage};
 use lopdf::{Document as PdfDoc, Object};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -185,20 +186,40 @@ fn png_page(
     quarter_turns: QuarterTurn,
     optimize: &ImageEmbeddingOptions,
 ) -> anyhow::Result<(lopdf::Stream, Vec<u8>)> {
-    let path = temp_image_path(label, "png");
-    image.save(&path)?;
-    let file = fs::read(&path)?;
+    let file = png_file(image, CompressionType::Fast)?;
+    Ok((png_file_page(label, &file, quarter_turns, optimize)?, file))
+}
 
-    let mut composer = PdfComposer::new();
-    composer.push_image_page(prepare_image_page(
+fn png_file(image: &image::DynamicImage, compression: CompressionType) -> anyhow::Result<Vec<u8>> {
+    let mut file = Vec::new();
+    image.write_with_encoder(PngEncoder::new_with_quality(
+        &mut file,
+        compression,
+        FilterType::Adaptive,
+    ))?;
+    Ok(file)
+}
+
+/// The image of a one-page document made from the bytes of a PNG file.
+fn png_file_page(
+    label: &str,
+    file: &[u8],
+    quarter_turns: QuarterTurn,
+    optimize: &ImageEmbeddingOptions,
+) -> anyhow::Result<lopdf::Stream> {
+    let path = temp_image_path(label, "png");
+    fs::write(&path, file)?;
+    let page = prepare_image_page(
         path.to_string_lossy().as_ref(),
         ImageFit::Contain,
         quarter_turns,
         optimize,
-    )?);
-    let doc = composer.finish()?;
+    );
     let _ = fs::remove_file(path);
-    Ok((page_image_stream(&doc, 0)?.clone(), file))
+
+    let mut composer = PdfComposer::new();
+    composer.push_image_page(page?);
+    Ok(page_image_stream(&composer.finish()?, 0)?.clone())
 }
 
 fn gradient(width: u32, height: u32) -> RgbImage {
@@ -248,6 +269,122 @@ fn an_opaque_png_keeps_its_stored_rows_even_when_turned() -> anyhow::Result<()> 
             assert_eq!(stream.dict.get(b"Width")?.as_i64()?, 300);
             assert_eq!(stream.get_plain_content()?, samples);
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_opaque_png_its_file_hardly_compresses_is_packed_again() -> anyhow::Result<()> {
+    let rgb = image::DynamicImage::from(gradient(300, 200));
+    let gray = image::DynamicImage::from(rgb.to_luma8());
+
+    for (image, color_space) in [(rgb, b"DeviceRGB".as_slice()), (gray, b"DeviceGray")] {
+        for (turn, upright, width) in [
+            (QuarterTurn::Identity, image.clone(), 300),
+            (QuarterTurn::Clockwise90, image.rotate90(), 200),
+        ] {
+            let samples = upright.into_bytes();
+            let file = png_file(&image, CompressionType::Uncompressed)?;
+            assert!(file.len() > samples.len());
+
+            let stream =
+                png_file_page("loose-png", &file, turn, &ImageEmbeddingOptions::original())?;
+
+            assert!(stream.content.len() < samples.len() / 2);
+            assert_eq!(stream.dict.get(b"ColorSpace")?.as_name()?, color_space);
+            assert_eq!(stream.dict.get(b"Width")?.as_i64()?, width);
+            assert_eq!(stream.get_plain_content()?, samples);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_gray_image_stays_gray_however_it_is_encoded() -> anyhow::Result<()> {
+    use crate::shared::raster_compression::CompressionPreset;
+
+    let gray = image::DynamicImage::from(gradient(600, 200)).into_luma8();
+    let faded = image::GrayAlphaImage::from_fn(600, 200, |x, y| {
+        image::LumaA([gray.get_pixel(x, y).0[0], x as u8])
+    });
+    let folder = tempfile::tempdir()?;
+    // The page is 595 points wide: every image is reduced.
+    let options = |preset| ImageEmbeddingOptions {
+        preset,
+        jpeg_quality: None,
+        target_dpi: Some(40),
+    };
+    for (name, image) in [
+        ("gray.png", image::DynamicImage::from(gray.clone())),
+        ("faded.png", faded.into()),
+        ("gray.jpg", gray.into()),
+    ] {
+        let path = folder.path().join(name);
+        image.save(&path)?;
+        for options in [
+            options(CompressionPreset::Light),
+            options(CompressionPreset::Balanced),
+        ] {
+            let mut composer = PdfComposer::new();
+            composer.push_image_page(prepare_image_page(
+                path.to_string_lossy().as_ref(),
+                ImageFit::Contain,
+                QuarterTurn::Identity,
+                &options,
+            )?);
+            let doc = composer.finish()?;
+            let stream = page_image_stream(&doc, 0)?;
+
+            let label = format!("{name} {:?}", options.preset);
+            let color_space = stream.dict.get(b"ColorSpace")?.as_name()?;
+            assert_eq!(color_space, b"DeviceGray", "{label}");
+            assert!(stream.dict.get(b"Width")?.as_i64()? < 600, "{label}");
+            if stream.dict.get(b"Filter")?.as_name()? == b"DCTDecode" {
+                let jpeg = image::load_from_memory(&stream.content)?;
+                assert_eq!(jpeg.color(), image::ColorType::L8, "{label}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_gray_png_keeps_its_rows_and_the_profile_that_describes_them() -> anyhow::Result<()> {
+    let gray = image::DynamicImage::from(gradient(300, 200)).into_luma8();
+    let profile = ColorProfile::dark_gray();
+    let mut file = Vec::new();
+    let mut encoder = PngEncoder::new(&mut file);
+    encoder.set_icc_profile(profile.icc().to_vec())?;
+    gray.write_with_encoder(encoder)?;
+
+    let stream = png_file_page(
+        "gray-profile",
+        &file,
+        QuarterTurn::Identity,
+        &ImageEmbeddingOptions::original(),
+    )?;
+
+    assert_eq!(stream.get_plain_content()?, gray.into_raw());
+    let color_space = stream.dict.get(b"ColorSpace")?.as_array()?;
+    assert_eq!(color_space[0].as_name()?, b"ICCBased");
+    Ok(())
+}
+
+#[test]
+fn a_png_damaged_after_its_import_fails_instead_of_entering_the_document() -> anyhow::Result<()> {
+    for compression in [CompressionType::Fast, CompressionType::Uncompressed] {
+        let mut file = png_file(&gradient(300, 200).into(), compression)?;
+        let middle = file.len() / 2;
+        file[middle] ^= 0x5a;
+
+        let page = png_file_page(
+            "damaged-png",
+            &file,
+            QuarterTurn::Identity,
+            &ImageEmbeddingOptions::original(),
+        );
+
+        assert!(page.is_err(), "{compression:?}");
     }
     Ok(())
 }
@@ -417,10 +554,7 @@ fn pages_describe_their_images_with_the_profile_of_the_source() -> anyhow::Resul
     let folder = tempfile::tempdir()?;
     let photo = folder.path().join("photo.jpg");
     let picture = folder.path().join("picture.png");
-    fs::write(
-        &photo,
-        encode_jpeg_file(raster.data(), 300, 200, 95, Some(&profile))?,
-    )?;
+    fs::write(&photo, encode_jpeg_file(&raster, 95, Some(&profile))?)?;
     fs::write(&picture, encode_png(&raster, Some(&profile))?)?;
 
     let mut composer = PdfComposer::new();

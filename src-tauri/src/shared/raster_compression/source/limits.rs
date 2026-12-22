@@ -55,11 +55,8 @@ pub(crate) fn validate_image_dimensions(width: u32, height: u32) -> Result<()> {
 /// Checks the size of a raster before its pixels are held in memory.
 pub(crate) fn validate_raster_layout(width: u32, height: u32, color: RasterColor) -> Result<()> {
     validate_image_dimensions(width, height)?;
-    let decoded_bytes = u64::from(width)
-        .saturating_mul(u64::from(height))
-        .saturating_mul(u64::try_from(color.components()).unwrap_or(u64::MAX));
     anyhow::ensure!(
-        decoded_bytes <= MAX_RASTER_DECODE_BYTES,
+        color.byte_size(width, height) <= MAX_RASTER_DECODE_BYTES,
         "Decoded raster exceeds the supported memory limit"
     );
     Ok(())

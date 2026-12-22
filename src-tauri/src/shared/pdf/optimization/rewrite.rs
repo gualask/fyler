@@ -1,16 +1,7 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use lopdf::{Object, Stream};
 
 use crate::shared::raster_compression::{JpegColor, Raster, RasterColor, encode_jpeg};
-
-fn jpeg_color(color: RasterColor) -> JpegColor {
-    match color {
-        RasterColor::Gray => JpegColor::Luma,
-        RasterColor::Rgb => JpegColor::Rgb,
-        RasterColor::Rgba => unreachable!("PDF optimization does not produce RGBA rasters"),
-        RasterColor::Cmyk => JpegColor::Cmyk,
-    }
-}
 
 /// Encodes a raster so that a PDF reader gets its samples back.
 ///
@@ -24,7 +15,7 @@ fn encode_raster_as_jpeg(raster: &mut Raster, quality: u8) -> Result<Vec<u8>> {
         raster.data(),
         raster.width(),
         raster.height(),
-        jpeg_color(raster.color()),
+        JpegColor::of(raster.color()).context("a JPEG cannot hold the pixels")?,
         quality,
     )
 }

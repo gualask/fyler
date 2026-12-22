@@ -14,7 +14,7 @@ mod resize;
 mod savings;
 mod source;
 
-pub(crate) use alpha::{flatten_to_rgb, flatten_to_white_rgb};
+pub(crate) use alpha::{flatten_to_rgb, flatten_to_white, flatten_to_white_rgb};
 pub(crate) use color_profile::{ColorProfile, ProfiledSamples};
 pub(crate) use decode::{JpegSource, decode_jpeg};
 pub(crate) use file_codecs::{encode_bmp, encode_png, encode_webp};
@@ -28,7 +28,7 @@ pub(crate) use profile::{
 pub(crate) use raster::{Raster, RasterColor};
 pub(crate) use savings::should_keep_original;
 pub(crate) use source::{
-    MAX_RASTER_DECODE_BYTES, SourceImageDescriptor, SourceImageFormat, max_source_image_bytes,
-    source_image_dimensions, source_image_format, validate_raster_layout, with_source_image,
-    with_source_image_bytes,
+    DecodeEntry, MAX_RASTER_DECODE_BYTES, SourceImageDescriptor, SourceImageFormat,
+    enter_image_decode, max_source_image_bytes, source_image_dimensions, source_image_format,
+    validate_raster_layout, with_source_image, with_source_image_bytes,
 };

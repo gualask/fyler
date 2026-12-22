@@ -63,6 +63,16 @@ impl<'a> JpegSource<'a> {
         self.color
     }
 
+    /// Whether the colors are stored as brightness and color differences, which the decoder turns
+    /// back. A gray source has none to turn.
+    pub(crate) fn stores_color_differences(&self) -> Option<bool> {
+        match self.decoder.input_colorspace()? {
+            ColorSpace::YCbCr | ColorSpace::YCCK => Some(true),
+            ColorSpace::RGB | ColorSpace::CMYK => Some(false),
+            _ => None,
+        }
+    }
+
     /// The profile of the samples as they are stored.
     pub(crate) fn color_profile(&self) -> Option<ColorProfile> {
         ColorProfile::read(self.decoder.icc_profile()?, self.color)
@@ -152,6 +162,7 @@ impl<'a> JpegSource<'a> {
 fn color_space(color: RasterColor) -> ColorSpace {
     match color {
         RasterColor::Gray => ColorSpace::Luma,
+        RasterColor::GrayAlpha => ColorSpace::LumaA,
         RasterColor::Rgb => ColorSpace::RGB,
         RasterColor::Rgba => ColorSpace::RGBA,
         RasterColor::Cmyk => ColorSpace::CMYK,

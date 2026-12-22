@@ -150,7 +150,7 @@ mod tests {
     use super::{PlacedImage, canvas_dimensions, draw_image, place_images, raster_rect};
     use crate::modules::page_composition::application::contracts::Rect;
     use crate::shared::pdf::image_embedding::QuarterTurn;
-    use crate::shared::raster_compression::{ColorProfile, encode_jpeg_file};
+    use crate::shared::raster_compression::{ColorProfile, Raster, RasterColor, encode_jpeg_file};
 
     #[test]
     fn portrait_a4_uses_the_requested_dpi() -> anyhow::Result<()> {
@@ -192,7 +192,8 @@ mod tests {
             ("phone.jpg", Some(ColorProfile::display_p3())),
         ] {
             let path = folder.path().join(name);
-            let jpeg = encode_jpeg_file(&red.repeat(64 * 64), 64, 64, 95, profile.as_ref())?;
+            let picture = Raster::new(64, 64, RasterColor::Rgb, red.repeat(64 * 64));
+            let jpeg = encode_jpeg_file(&picture, 95, profile.as_ref())?;
             std::fs::write(&path, jpeg)?;
             let image = draw_image(&PlacedImage {
                 path: path.to_string_lossy().as_ref(),

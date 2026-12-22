@@ -1,14 +1,14 @@
 use std::io::Cursor;
 
-use image::{DynamicImage, ImageFormat, RgbImage, RgbaImage};
+use image::{ColorType, DynamicImage, GrayAlphaImage, GrayImage, ImageFormat, RgbImage, RgbaImage};
 
 use super::{
     RasterFileFormat, StandaloneImageOutputMode, StandaloneImageRequest, StandaloneImageResult,
     UnsupportedImageReason, compress_standalone_image, output_format, output_quality,
 };
 use crate::shared::raster_compression::{
-    ColorProfile, CompressionPreset, Raster, RasterColor, encode_jpeg_file, encode_png,
-    encode_webp, with_source_image_bytes,
+    ColorProfile, CompressionPreset, ProfiledSamples, Raster, RasterColor, encode_jpeg_file,
+    encode_png, encode_webp, enter_image_decode, with_source_image_bytes,
 };
 
 fn request(bytes: &[u8], mode: StandaloneImageOutputMode) -> StandaloneImageRequest<'_> {
@@ -19,6 +19,10 @@ fn request(bytes: &[u8], mode: StandaloneImageOutputMode) -> StandaloneImageRequ
         jpeg_quality: None,
         jpeg_background: [255, 255, 255],
     }
+}
+
+fn compress(request: StandaloneImageRequest<'_>) -> StandaloneImageResult {
+    compress_standalone_image(enter_image_decode(), request)
 }
 
 fn png_bytes(image: DynamicImage) -> anyhow::Result<Vec<u8>> {
@@ -53,6 +57,45 @@ fn with_orientation(mut jpeg: Vec<u8>, orientation: u16) -> Vec<u8> {
     app1.extend_from_slice(&orientation_exif(orientation));
     jpeg.splice(2..2, app1);
     jpeg
+}
+
+#[test]
+fn the_picked_background_keeps_its_look_beside_pixels_with_a_profile() -> anyhow::Result<()> {
+    let picked = [200, 60, 30];
+    let profile = ColorProfile::display_p3();
+    let clear = Raster::new(16, 16, RasterColor::Rgba, vec![0; 16 * 16 * 4]);
+    for (label, source) in [
+        ("png", encode_png(&clear, Some(&profile))?),
+        ("webp", encode_webp(&clear, 90, Some(&profile))?),
+        ("no profile", encode_png(&clear, None)?),
+    ] {
+        let mut request = request(&source, StandaloneImageOutputMode::ConvertToJpeg);
+        request.jpeg_background = picked;
+
+        let StandaloneImageResult::Compressed(output) = compress(request) else {
+            anyhow::bail!("{label}: expected a compressed image");
+        };
+
+        let shown = with_source_image_bytes(
+            enter_image_decode(),
+            &output.bytes,
+            ImageFormat::Jpeg,
+            |_, _| None,
+            |image, descriptor| {
+                let pixel = image.into_rgb8().get_pixel(8, 8).0;
+                assert_eq!(descriptor.color_profile.is_some(), label != "no profile");
+                descriptor
+                    .color_profile
+                    .and_then(|profile| profile.to_srgb(ProfiledSamples::Rgb))
+                    .map_or(Ok(pixel.to_vec()), |to_srgb| to_srgb.apply(&pixel))
+            },
+        )?;
+        assert!(
+            (0..3).all(|channel| shown[channel].abs_diff(picked[channel]) <= 4),
+            "{label}: {picked:?} is shown as {shown:?}"
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -142,7 +185,7 @@ fn source_format_falls_back_to_original_bytes_without_five_percent_saving() -> a
         image::Rgb([80, 90, 100]),
     )))?;
 
-    let StandaloneImageResult::AlreadyOptimized(output) = compress_standalone_image(request(
+    let StandaloneImageResult::AlreadyOptimized(output) = compress(request(
         &source,
         StandaloneImageOutputMode::KeepSourceFormat,
     )) else {
@@ -163,7 +206,7 @@ fn jpeg_output_falls_back_to_original_jpeg_without_five_percent_saving() -> anyh
     )))?;
 
     let StandaloneImageResult::AlreadyOptimized(output) =
-        compress_standalone_image(request(&source, StandaloneImageOutputMode::ConvertToJpeg))
+        compress(request(&source, StandaloneImageOutputMode::ConvertToJpeg))
     else {
         anyhow::bail!("expected an existing JPEG to be retained");
     };
@@ -183,7 +226,7 @@ fn forced_jpeg_conversion_composites_alpha_and_ignores_size_growth() -> anyhow::
     let mut conversion = request(&source, StandaloneImageOutputMode::ConvertToJpeg);
     conversion.jpeg_background = [10, 120, 230];
 
-    let StandaloneImageResult::Compressed(output) = compress_standalone_image(conversion) else {
+    let StandaloneImageResult::Compressed(output) = compress(conversion) else {
         anyhow::bail!("forced conversion must produce JPEG");
     };
     assert_eq!(output.format, RasterFileFormat::Jpeg);
@@ -205,7 +248,7 @@ fn keep_png_preserves_alpha_when_candidate_is_accepted() -> anyhow::Result<()> {
     )))?;
     source.extend(std::iter::repeat_n(0, 4_096));
 
-    let StandaloneImageResult::Compressed(output) = compress_standalone_image(request(
+    let StandaloneImageResult::Compressed(output) = compress(request(
         &source,
         StandaloneImageOutputMode::KeepSourceFormat,
     )) else {
@@ -219,6 +262,34 @@ fn keep_png_preserves_alpha_when_candidate_is_accepted() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_gray_source_comes_out_gray() -> anyhow::Result<()> {
+    let gray = GrayImage::from_fn(64, 64, |x, y| image::Luma([(x * 3 + y) as u8]));
+    let faded = GrayAlphaImage::from_fn(64, 64, |x, y| image::LumaA([(x * 3) as u8, y as u8]));
+    for (label, source, color) in [
+        ("PNG", png_bytes(gray.clone().into())?, ColorType::L8),
+        ("PNG with alpha", png_bytes(faded.into())?, ColorType::La8),
+        ("JPEG", jpeg_bytes(gray.into())?, ColorType::L8),
+    ] {
+        // Bytes after the picture make any output small enough to replace the source.
+        let source = [source, vec![0; 16_384]].concat();
+
+        let StandaloneImageResult::Compressed(output) = compress(request(
+            &source,
+            StandaloneImageOutputMode::KeepSourceFormat,
+        )) else {
+            anyhow::bail!("{label}: expected a padded source to be recompressed");
+        };
+
+        assert_eq!(
+            image::load_from_memory(&output.bytes)?.color(),
+            color,
+            "{label}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn keep_bmp_reencodes_to_the_same_format() -> anyhow::Result<()> {
     let mut source = bmp_bytes(DynamicImage::ImageRgb8(RgbImage::from_pixel(
         64,
@@ -227,7 +298,7 @@ fn keep_bmp_reencodes_to_the_same_format() -> anyhow::Result<()> {
     )))?;
     source.extend(std::iter::repeat_n(0, 4_096));
 
-    let StandaloneImageResult::Compressed(output) = compress_standalone_image(request(
+    let StandaloneImageResult::Compressed(output) = compress(request(
         &source,
         StandaloneImageOutputMode::KeepSourceFormat,
     )) else {
@@ -248,7 +319,7 @@ fn static_webp_is_reencoded_as_webp_and_preserves_alpha() -> anyhow::Result<()> 
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     source.extend(std::iter::repeat_n(0, 4_096));
 
-    let StandaloneImageResult::Compressed(output) = compress_standalone_image(request(
+    let StandaloneImageResult::Compressed(output) = compress(request(
         &source,
         StandaloneImageOutputMode::KeepSourceFormat,
     )) else {
@@ -274,7 +345,7 @@ fn jpeg_orientation_is_applied_and_metadata_is_not_copied() -> anyhow::Result<()
     );
 
     let StandaloneImageResult::Compressed(output) =
-        compress_standalone_image(request(&source, StandaloneImageOutputMode::ConvertToJpeg))
+        compress(request(&source, StandaloneImageOutputMode::ConvertToJpeg))
     else {
         anyhow::bail!("expected oriented JPEG output");
     };
@@ -295,7 +366,7 @@ fn webp_orientation_is_applied_before_reencoding() -> anyhow::Result<()> {
         .map_err(|error| anyhow::anyhow!("{error}"))?;
 
     let StandaloneImageResult::Compressed(output) =
-        compress_standalone_image(request(&source, StandaloneImageOutputMode::ConvertToJpeg))
+        compress(request(&source, StandaloneImageOutputMode::ConvertToJpeg))
     else {
         anyhow::bail!("expected oriented WebP conversion");
     };
@@ -319,7 +390,7 @@ fn animated_webp_is_rejected_before_decode() -> anyhow::Result<()> {
         .map_err(|error| anyhow::anyhow!("{error}"))?;
 
     assert!(matches!(
-        compress_standalone_image(request(
+        compress(request(
             &source,
             StandaloneImageOutputMode::KeepSourceFormat
         )),
@@ -334,7 +405,7 @@ fn animated_webp_is_rejected_before_decode() -> anyhow::Result<()> {
 fn gif_is_reported_as_unsupported() {
     let source = b"GIF89a\x01\0\x01\0\0\0\0";
     assert!(matches!(
-        compress_standalone_image(request(source, StandaloneImageOutputMode::KeepSourceFormat)),
+        compress(request(source, StandaloneImageOutputMode::KeepSourceFormat)),
         StandaloneImageResult::Unsupported {
             reason: UnsupportedImageReason::UnsupportedFormat
         }
@@ -345,7 +416,7 @@ fn gif_is_reported_as_unsupported() {
 fn corrupt_supported_input_is_reported_as_failed() {
     let source = b"\x89PNG\r\n\x1a\ncorrupt";
     assert!(matches!(
-        compress_standalone_image(request(source, StandaloneImageOutputMode::KeepSourceFormat)),
+        compress(request(source, StandaloneImageOutputMode::KeepSourceFormat)),
         StandaloneImageResult::Failed
     ));
 }
@@ -355,7 +426,7 @@ fn every_output_carries_the_profile_of_its_source() -> anyhow::Result<()> {
     let profile = ColorProfile::display_p3();
     let raster = Raster::new(64, 64, RasterColor::Rgb, [200, 60, 30].repeat(64 * 64));
     let sources = [
-        encode_jpeg_file(raster.data(), 64, 64, 100, Some(&profile))?,
+        encode_jpeg_file(&raster, 100, Some(&profile))?,
         encode_png(&raster, Some(&profile))?,
         encode_webp(&raster, 100, Some(&profile))?,
     ];
@@ -366,13 +437,12 @@ fn every_output_carries_the_profile_of_its_source() -> anyhow::Result<()> {
             StandaloneImageOutputMode::KeepSourceFormat,
             StandaloneImageOutputMode::ConvertToJpeg,
         ] {
-            let StandaloneImageResult::Compressed(output) =
-                compress_standalone_image(request(&source, mode))
-            else {
+            let StandaloneImageResult::Compressed(output) = compress(request(&source, mode)) else {
                 anyhow::bail!("expected a padded source to be recompressed");
             };
             let format = image::guess_format(&output.bytes)?;
             with_source_image_bytes(
+                enter_image_decode(),
                 &output.bytes,
                 format,
                 |_, _| None,

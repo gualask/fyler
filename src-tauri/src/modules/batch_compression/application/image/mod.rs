@@ -7,9 +7,9 @@ use image::{DynamicImage, ImageFormat};
 use serde::{Deserialize, Serialize};
 
 use crate::shared::raster_compression::{
-    AUTOMATIC_LOSSY_QUALITY, ColorProfile, CompressionPreset, Raster, SourceImageDescriptor,
-    encode_bmp, encode_jpeg_file, encode_png, encode_webp, flatten_to_rgb, should_keep_original,
-    with_source_image_bytes,
+    AUTOMATIC_LOSSY_QUALITY, ColorProfile, CompressionPreset, DecodeEntry, Raster,
+    SourceImageDescriptor, encode_bmp, encode_jpeg_file, encode_png, encode_webp, flatten_to_rgb,
+    should_keep_original, with_source_image_bytes,
 };
 
 use profile::{ResolvedStandaloneProfile, resolve_standalone_profile};
@@ -148,13 +148,18 @@ pub(crate) enum StandaloneImageResult {
     Failed,
 }
 
+/// Compresses a source read in the turn that `entry` holds.
 pub(crate) fn compress_standalone_image(
+    entry: DecodeEntry<'static>,
     request: StandaloneImageRequest<'_>,
 ) -> StandaloneImageResult {
-    compress(request).unwrap_or(StandaloneImageResult::Failed)
+    compress(entry, request).unwrap_or(StandaloneImageResult::Failed)
 }
 
-fn compress(request: StandaloneImageRequest<'_>) -> Result<StandaloneImageResult> {
+fn compress(
+    entry: DecodeEntry<'static>,
+    request: StandaloneImageRequest<'_>,
+) -> Result<StandaloneImageResult> {
     let Some(profile) = resolve_standalone_profile(request.preset, request.jpeg_quality) else {
         anyhow::bail!("Original is not a standalone batch compression preset");
     };
@@ -171,6 +176,7 @@ fn compress(request: StandaloneImageRequest<'_>) -> Result<StandaloneImageResult
     }
 
     with_source_image_bytes(
+        entry,
         request.source_bytes,
         image_format,
         |width, height| Some(profile.target_dimensions(width, height)),
@@ -189,14 +195,10 @@ fn compress_decoded(
     let output_format = output_format(source_format, request.output_mode);
     let original_dimensions = (source.width, source.height);
     let output_dimensions = profile.target_dimensions(source.width, source.height);
-    let raster = prepare_raster(image, output_format, request.jpeg_background)
+    let color_profile = source.color_profile.as_ref();
+    let raster = prepare_raster(image, output_format, request.jpeg_background, color_profile)
         .resize(Some(output_dimensions))?;
-    let bytes = encode_output(
-        &raster,
-        output_format,
-        profile.jpeg_quality,
-        source.color_profile.as_ref(),
-    )?;
+    let bytes = encode_output(&raster, output_format, profile.jpeg_quality, color_profile)?;
 
     if output_format == source_format
         && should_keep_original(request.source_bytes.len(), bytes.len())
@@ -245,18 +247,25 @@ pub(crate) fn output_format(
     }
 }
 
+/// Gives the pixels the layout of the output. They stay in the profile of the source.
 fn prepare_raster(
     image: DynamicImage,
     output_format: RasterFileFormat,
     jpeg_background: [u8; 3],
+    color_profile: Option<&ColorProfile>,
 ) -> Raster {
     match output_format {
-        RasterFileFormat::Jpeg => Raster::from_rgb_image(flatten_to_rgb(image, jpeg_background)),
-        RasterFileFormat::Png | RasterFileFormat::WebP if image.color().has_alpha() => {
-            Raster::from_rgba_image(image.into_rgba8())
+        RasterFileFormat::Jpeg if image.color().has_alpha() => {
+            // The background is picked in sRGB: other pixels need it in their own profile.
+            let background = color_profile
+                .and_then(|profile| profile.express_srgb(jpeg_background))
+                .unwrap_or(jpeg_background);
+            Raster::from_rgb_image(flatten_to_rgb(image, background))
         }
-        RasterFileFormat::Png | RasterFileFormat::WebP | RasterFileFormat::Bmp => {
-            Raster::from_rgb_image(image.into_rgb8())
+        RasterFileFormat::Bmp => Raster::from_rgb_image(image.into_rgb8()),
+        // A WebP is never gray, and only a WebP source becomes one.
+        RasterFileFormat::Jpeg | RasterFileFormat::Png | RasterFileFormat::WebP => {
+            Raster::from_image(image)
         }
     }
 }
@@ -268,13 +277,7 @@ fn encode_output(
     color_profile: Option<&ColorProfile>,
 ) -> Result<Vec<u8>> {
     match format {
-        RasterFileFormat::Jpeg => encode_jpeg_file(
-            raster.data(),
-            raster.width(),
-            raster.height(),
-            quality,
-            color_profile,
-        ),
+        RasterFileFormat::Jpeg => encode_jpeg_file(raster, quality, color_profile),
         RasterFileFormat::Png => encode_png(raster, color_profile),
         RasterFileFormat::WebP => {
             encode_webp(raster, output_quality(format, quality), color_profile)

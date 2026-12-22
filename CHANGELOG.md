@@ -11,7 +11,10 @@
   together.
 - Batch compression of large JPEG images takes less time.
 - Creating a PDF from PNG images with the `Original` or `Light` preset is much faster: a PNG without
-  transparency is no longer compressed again. PDFs made from PNG photos are also smaller.
+  transparency is no longer compressed again, unless its file was saved with little or no
+  compression. PDFs made from PNG photos are also smaller.
+- Gray images stay gray in the PDFs and in the compressed files Fyler creates, which are smaller.
+  Before, they were saved as color images.
 - Images with an embedded color profile inside a PDF are now compressed too, and keep their profile.
   Before, a PDF made only of such images did not get any smaller.
 - Images with transparency inside a PDF are now compressed too: their colors are, while what makes
@@ -25,6 +28,8 @@
   a profile keep their look too.
 - Fixed uncompressed CMYK images inside a PDF coming out with inverted colors when compression
   turned them into JPEG.
+- Fixed some JPEG images inside a PDF coming out of compression with wrong colors, when only the PDF
+  says that they are stored as plain RGB. They are now left as they are.
 - Fixed faint specks appearing around shadows and cut-outs with transparency inside a PDF, whose
   masks were compressed as if they were photos.
 - Fixed images stored with PNG row filters inside a PDF being left out of compression and, in Create

@@ -69,6 +69,7 @@ mod tests {
             width: 1600,
             height: 900,
             color_profile: None,
+            stored_profile: None,
         }
     }
 

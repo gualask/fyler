@@ -1,11 +1,10 @@
 use anyhow::{Context, Result};
-use image::RgbImage;
 
 use super::source::{
     SourceImageFormat, enter_image_decode, load_reduced_webp, load_source_image,
     source_image_format,
 };
-use super::{ColorProfile, Raster, encode_jpeg_file, flatten_to_white_rgb};
+use super::{ColorProfile, Raster, encode_jpeg_file, flatten_to_white};
 
 const IMAGE_PREVIEW_JPEG_QUALITY: u8 = 86;
 
@@ -26,27 +25,16 @@ fn target_dimensions(width: u32, height: u32, max_long_side: u32) -> (u32, u32) 
     preview_dimensions(width, height, max_long_side).unwrap_or((width, height))
 }
 
-fn resize_rgb(image: RgbImage, dimensions: (u32, u32)) -> Result<RgbImage> {
-    if image.dimensions() == dimensions {
-        return Ok(image);
-    }
-    let raster = Raster::from_rgb_image(image).resize(Some(dimensions))?;
-    RgbImage::from_raw(raster.width(), raster.height(), raster.into_data())
-        .context("create resized image preview")
-}
-
 /// Decodes a source to the pixels of its preview, with the profile that describes them.
-fn decode_preview(path: &str, max_long_side: u32) -> Result<(RgbImage, Option<ColorProfile>)> {
+fn decode_preview(path: &str, max_long_side: u32) -> Result<(Raster, Option<ColorProfile>)> {
     let target = |width, height| target_dimensions(width, height, max_long_side);
     let entry = enter_image_decode();
     let (image, descriptor, _permit) = match source_image_format(path)? {
         SourceImageFormat::WebP => load_reduced_webp(path, entry, target)?,
         _ => load_source_image(path, entry, |width, height| Some(target(width, height)))?,
     };
-    let preview = resize_rgb(
-        flatten_to_white_rgb(image),
-        target(descriptor.width, descriptor.height),
-    )?;
+    let preview = Raster::from_image(flatten_to_white(image))
+        .resize(Some(target(descriptor.width, descriptor.height)))?;
     Ok((preview, descriptor.color_profile))
 }
 
@@ -59,15 +47,9 @@ pub(crate) fn generate_image_preview(path: &str, max_long_side: u32) -> Result<V
         max_long_side > 0,
         "image preview dimensions must be positive"
     );
-    let (rgb, profile) = decode_preview(path, max_long_side)?;
-    encode_jpeg_file(
-        rgb.as_raw(),
-        rgb.width(),
-        rgb.height(),
-        IMAGE_PREVIEW_JPEG_QUALITY,
-        profile.as_ref(),
-    )
-    .context("encode image preview")
+    let (preview, profile) = decode_preview(path, max_long_side)?;
+    encode_jpeg_file(&preview, IMAGE_PREVIEW_JPEG_QUALITY, profile.as_ref())
+        .context("encode image preview")
 }
 
 #[cfg(test)]
@@ -259,10 +241,7 @@ mod tests {
         let raster = Raster::new(64, 32, RasterColor::Rgb, quadrant_pixels());
         let folder = tempfile::tempdir()?;
         for (name, bytes) in [
-            (
-                "photo.jpg",
-                encode_jpeg_file(raster.data(), 64, 32, 95, Some(&profile))?,
-            ),
+            ("photo.jpg", encode_jpeg_file(&raster, 95, Some(&profile))?),
             ("picture.webp", encode_webp(&raster, 95, Some(&profile))?),
         ] {
             let path = folder.path().join(name);

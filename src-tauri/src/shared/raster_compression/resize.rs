@@ -6,6 +6,7 @@ impl RasterColor {
     fn pixel_type(self) -> PixelType {
         match self {
             Self::Gray => PixelType::U8,
+            Self::GrayAlpha => PixelType::U8x2,
             Self::Rgb => PixelType::U8x3,
             Self::Rgba | Self::Cmyk => PixelType::U8x4,
         }
@@ -25,7 +26,7 @@ pub(crate) fn resize_interleaved(
     let mut destination = Image::new(target.0, target.1, pixel_type);
     let options = ResizeOptions::new()
         .resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3))
-        .use_alpha(color == RasterColor::Rgba);
+        .use_alpha(matches!(color, RasterColor::GrayAlpha | RasterColor::Rgba));
 
     Resizer::new()
         .resize(&source, &mut destination, &options)

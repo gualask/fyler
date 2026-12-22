@@ -621,3 +621,63 @@ fn images_with_a_color_profile_keep_it_and_their_samples() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn a_jpeg_is_rewritten_only_when_the_pdf_agrees_on_how_its_colors_are_stored() -> Result<()> {
+    let jpeg = |color: ColorType, pixel: &[u8]| -> Result<Vec<u8>> {
+        let mut jpeg = Vec::new();
+        Encoder::new(&mut jpeg, 100).encode(&pixel.repeat(400 * 400), 400, 400, color)?;
+        Ok(jpeg)
+    };
+    let differences = jpeg(ColorType::Rgb, &[200, 60, 30])?;
+    let ink = jpeg(ColorType::Cmyk, &[200, 60, 30, 0])?;
+
+    for (color_space, content, transform, rewritten) in [
+        (b"DeviceRGB".as_slice(), &differences, 1, true),
+        // A reader takes these samples for plain RGB: the JPEG alone does not tell.
+        (b"DeviceRGB", &differences, 0, false),
+        (b"DeviceCMYK", &ink, 0, true),
+        (b"DeviceCMYK", &ink, 1, false),
+    ] {
+        let parameters = dictionary! { "ColorTransform" => transform };
+        for parameters in [
+            Object::Dictionary(parameters.clone()),
+            Object::Array(vec![Object::Dictionary(parameters)]),
+        ] {
+            let mut doc = page_doc(
+                image_stream(
+                    color_space,
+                    400,
+                    400,
+                    content.clone(),
+                    Some(b"DCTDecode"),
+                    dictionary! { "DecodeParms" => parameters.clone() },
+                ),
+                100.0,
+                100.0,
+            );
+
+            let summary = optimize_images(
+                &mut doc,
+                &OptimizationOptions {
+                    jpeg_quality: Some(60),
+                    target_dpi: Some(150),
+                },
+            )?;
+
+            let image = first_image_stream(&doc);
+            assert_eq!(
+                summary.optimized == 1,
+                rewritten,
+                "{transform}: {summary:?}"
+            );
+            assert_eq!(summary.skipped_risky == 1, !rewritten);
+            assert_eq!(&image.content == content, !rewritten);
+            assert_eq!(
+                image.dict.get(b"DecodeParms").ok(),
+                (!rewritten).then_some(&parameters)
+            );
+        }
+    }
+    Ok(())
+}

@@ -1,3 +1,7 @@
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
 use super::support::*;
 use super::*;
 
@@ -92,4 +96,75 @@ fn signed_pdf_is_skipped_without_stopping_a_mixed_batch() {
     assert_eq!(result.files[1].status, BatchFileStatus::AlreadyOptimized);
     assert_eq!(filesystem.get("destination/plain.pdf").unwrap(), plain_pdf);
     assert_eq!(result.files[2].status, BatchFileStatus::Compressed);
+}
+
+/// Tells how many sources were being read at the same time.
+struct WatchedReads {
+    files: MemoryFileSystem,
+    running: AtomicUsize,
+    most: AtomicUsize,
+}
+
+impl BatchFileSystem for WatchedReads {
+    fn is_directory(&self, path: &Path) -> bool {
+        self.files.is_directory(path)
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        self.files.exists(path)
+    }
+
+    fn read_prefix(&self, path: &Path, max_bytes: usize) -> anyhow::Result<Vec<u8>> {
+        self.files.read_prefix(path, max_bytes)
+    }
+
+    fn read_limited(&self, path: &Path, max_bytes: u64) -> Result<Vec<u8>, SourceReadError> {
+        let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most.fetch_max(running, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(20));
+        self.running.fetch_sub(1, Ordering::SeqCst);
+        self.files.read_limited(path, max_bytes)
+    }
+
+    fn commit(&self, path: &Path, bytes: &[u8], mode: OutputCommitMode) -> anyhow::Result<()> {
+        self.files.commit(path, bytes, mode)
+    }
+
+    fn remove_owned(&self, path: &Path) -> anyhow::Result<()> {
+        self.files.remove_owned(path)
+    }
+}
+
+#[test]
+fn an_image_is_read_only_when_its_turn_to_be_decoded_comes() {
+    let names = ["one", "two", "three", "four"];
+    let paths = names.map(|name| format!("source/{name}.png"));
+    let files = MemoryFileSystem::with_destination("destination");
+    for (seed, path) in (0..).zip(&paths) {
+        files.put(path, png(seed));
+    }
+    let filesystem = WatchedReads {
+        files,
+        running: AtomicUsize::new(0),
+        most: AtomicUsize::new(0),
+    };
+    let sources: Vec<_> = names
+        .into_iter()
+        .zip(paths.iter().map(String::as_str))
+        .collect();
+
+    let result = compress_batch(
+        &BatchCompressionSession::default(),
+        &filesystem,
+        request(&sources, StandaloneImageOutputMode::ConvertToJpeg),
+    )
+    .unwrap();
+
+    assert!(
+        result
+            .files
+            .iter()
+            .all(|file| file.failure_reason.is_none())
+    );
+    assert_eq!(filesystem.most.into_inner(), 1);
 }

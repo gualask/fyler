@@ -159,19 +159,26 @@ source file directly in the PDF image XObject:
 
 - a JPEG keeps its bitstream (`DCTDecode`), unless a quality was chosen
 - an opaque PNG keeps its deflated rows (`FlateDecode` with a PNG predictor) under `Original` and
-  `Light`, when it is eight-bit gray or RGB and not interlaced
+  `Light`, when it is eight-bit gray or RGB, not interlaced, and its rows take no more than nine
+  tenths of their raw size (`PngRows::are_loosely_packed`): a file saved without compression would
+  make the PDF as large
 
-This avoids unnecessary decode / re-encode work, and for a JPEG generational quality loss. The image
-takes in the PDF the space it takes in its file.
+This avoids unnecessary re-encode work, and for a JPEG generational quality loss. The image takes in
+the PDF the space it takes in its file.
 
-In any other case Fyler decodes and re-encodes.
+A PNG is decoded all the same, though its pixels are not used: a file damaged after its import must
+fail the export, not enter the document.
+
+In any other case Fyler decodes and re-encodes. An image stored as gray stays gray in either
+encoding: in RGB it would hold every sample three times. `Raster::from_image` in
+`src-tauri/src/shared/raster_compression/raster.rs` owns this rule, for batch compression too.
 
 ### Lossless encoding
 
-A lossless source that is decoded — a PNG with transparency, a palette, or a new size, a BMP, a
-TIFF — is deflated with or without PNG row filters. The filters make photographs and gradients
-smaller and flat graphics, such as screenshots, larger, so a quick pass with each decides
-(`encode_lossless` in `src-tauri/src/shared/pdf/image_embedding/encode.rs`).
+A lossless source that is decoded — a PNG with transparency, a palette, a new size, or loosely
+packed rows, a BMP, a TIFF — is deflated with or without PNG row filters. The filters make
+photographs and gradients smaller and flat graphics, such as screenshots, larger, so a quick pass
+with each decides (`encode_lossless` in `src-tauri/src/shared/pdf/image_embedding/encode.rs`).
 
 ### Color profiles
 
@@ -181,8 +188,10 @@ from a phone is usually in Display P3, and its reds would fade if it were read a
 - RGB pixels keep their values and their ICC profile. In a PDF the image becomes `ICCBased`, and the
   images with the same profile share one copy of it (`DocumentProfiles`). Previews and the JPEG, PNG,
   and WebP files of batch compression embed it.
-- Gray and CMYK sources that must be decoded become RGB, which their profile does not describe:
-  their colors are converted to sRGB. A gray source on the fast path keeps its profile.
+- The background that replaces transparency in a JPEG is picked in sRGB, and takes the values that
+  show it in the profile of the image.
+- Gray and CMYK sources that must be decoded are converted to sRGB, and leave their profile behind: a
+  gray one stays gray, a CMYK one becomes RGB. A gray source on the fast path keeps its profile.
 - An image without a profile, or with a damaged one, is read as before. So is a CMYK TIFF, whose
   decoder gives RGB pixels already.
 
@@ -268,6 +277,8 @@ It skips risky or unsupported cases, including:
   their lightness with their color
 - unsupported filters
 - unsupported bit depths
+- JPEG streams whose `ColorTransform` says that the colors are stored in another way than the JPEG
+  itself does: the decoder reads only the JPEG, and would take them for others
 - ambiguous or risky stream structures
 
 The pixels that a soft mask hides are usually black. Before a masked image is resized or encoded they

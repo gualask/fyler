@@ -123,7 +123,7 @@ This helps performance indirectly:
 - source classification is done once up front
 - the embed policy is chosen before building the PDF page
 - JPEG and opaque PNG sources that need no change enter the PDF with the data of their file, never
-  as raw pixels
+  as raw pixels; a PNG is only decoded to check it, which takes a fraction of an encode
 - images encoded without loss are compressed as soon as their page is built, so the document does
   not hold their raw pixels until the save
 

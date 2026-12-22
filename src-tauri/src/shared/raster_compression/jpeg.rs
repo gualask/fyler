@@ -1,7 +1,7 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use jpeg_encoder::{ColorType, Encoder};
 
-use super::ColorProfile;
+use super::{ColorProfile, Raster, RasterColor};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum JpegColor {
@@ -9,6 +9,18 @@ pub(crate) enum JpegColor {
     Rgb,
     /// Ink amounts, which a JPEG file stores inverted.
     Cmyk,
+}
+
+impl JpegColor {
+    /// The color a JPEG stores a raster in, when it can: it has no place for alpha.
+    pub(crate) fn of(color: RasterColor) -> Option<Self> {
+        match color {
+            RasterColor::Gray => Some(Self::Luma),
+            RasterColor::Rgb => Some(Self::Rgb),
+            RasterColor::Cmyk => Some(Self::Cmyk),
+            RasterColor::GrayAlpha | RasterColor::Rgba => None,
+        }
+    }
 }
 
 /// Encodes an interleaved eight-bit raster as JPEG, for a container that says what it looks like.
@@ -19,33 +31,33 @@ pub(crate) fn encode_jpeg(
     color: JpegColor,
     quality: u8,
 ) -> Result<Vec<u8>> {
-    let color = match color {
-        JpegColor::Luma => ColorType::Luma,
-        JpegColor::Rgb => ColorType::Rgb,
-        JpegColor::Cmyk => ColorType::CmykAsYcck,
-    };
     encode(data, (width, height), color, quality, None)
 }
 
-/// Encodes RGB samples as a JPEG that stands on its own, with the profile that describes them.
+/// Encodes a raster as a JPEG that stands on its own, with the profile that describes it.
 pub(crate) fn encode_jpeg_file(
-    rgb: &[u8],
-    width: u32,
-    height: u32,
+    raster: &Raster,
     quality: u8,
     profile: Option<&ColorProfile>,
 ) -> Result<Vec<u8>> {
-    encode(rgb, (width, height), ColorType::Rgb, quality, profile)
+    let color = JpegColor::of(raster.color()).context("a JPEG cannot hold alpha")?;
+    let dimensions = (raster.width(), raster.height());
+    encode(raster.data(), dimensions, color, quality, profile)
 }
 
 /// The one encoder behind every JPEG. A quality outside its range is brought to the nearest end.
 fn encode(
     samples: &[u8],
     (width, height): (u32, u32),
-    color: ColorType,
+    color: JpegColor,
     quality: u8,
     profile: Option<&ColorProfile>,
 ) -> Result<Vec<u8>> {
+    let color = match color {
+        JpegColor::Luma => ColorType::Luma,
+        JpegColor::Rgb => ColorType::Rgb,
+        JpegColor::Cmyk => ColorType::CmykAsYcck,
+    };
     let mut encoded = Vec::with_capacity((width as usize * height as usize) / 2);
     let mut encoder = Encoder::new(&mut encoded, quality.clamp(1, 100));
     if let Some(profile) = profile {

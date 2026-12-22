@@ -1,7 +1,7 @@
 //! JPEG sources, which their decoder reduces while it reads them.
 
 use anyhow::{Context, Result};
-use image::{DynamicImage, RgbImage};
+use image::{DynamicImage, GrayImage, RgbImage};
 
 use super::metadata::oriented_dimensions;
 use super::{DecodeEntry, LoadedImage, SourceImageDescriptor, SourceImageFormat};
@@ -9,34 +9,53 @@ use crate::shared::raster_compression::{
     ColorProfile, JpegSource, ProfiledSamples, Raster, RasterColor,
 };
 
-/// Decodes a JPEG into RGB samples, with the profile that describes them.
+/// Decodes a JPEG into gray or RGB pixels, with the profile that describes them.
 ///
-/// The profile of a gray or CMYK source cannot: its samples are converted to sRGB instead.
-fn decode_jpeg_as_rgb(
+/// The profile of a gray or CMYK source cannot: its pixels are converted to sRGB instead.
+fn decode_jpeg_pixels(
     source: JpegSource<'_>,
+    profile: Option<&ColorProfile>,
     target: Option<(u32, u32)>,
-) -> Result<(Raster, Option<ColorProfile>)> {
-    let color = source.color();
-    let profile = source.color_profile();
-    let samples = match color {
-        RasterColor::Gray => ProfiledSamples::Gray,
-        RasterColor::Cmyk => ProfiledSamples::Cmyk,
-        RasterColor::Rgb | RasterColor::Rgba => {
-            return Ok((source.decode(RasterColor::Rgb, target)?, profile));
+) -> Result<(DynamicImage, Option<ColorProfile>)> {
+    match source.color() {
+        RasterColor::Gray => {
+            let gray = into_image(source.decode(RasterColor::Gray, target)?)?;
+            let shown = match profile {
+                Some(profile) => profile.gray_as_srgb(gray)?,
+                None => gray,
+            };
+            Ok((shown, None))
         }
-    };
-    let Some(conversion) = profile.and_then(|profile| profile.to_srgb(samples)) else {
-        return Ok((source.decode(RasterColor::Rgb, target)?, None));
-    };
-    let mut raster = source.decode(color, target)?;
-    if color == RasterColor::Cmyk {
-        raster.invert();
+        RasterColor::Cmyk => {
+            let conversion = profile.and_then(|profile| profile.to_srgb(ProfiledSamples::Cmyk));
+            let rgb = match conversion {
+                Some(conversion) => {
+                    let mut inks = source.decode(RasterColor::Cmyk, target)?;
+                    inks.invert();
+                    let samples = conversion.apply(inks.data())?;
+                    Raster::new(inks.width(), inks.height(), RasterColor::Rgb, samples)
+                }
+                None => source.decode(RasterColor::Rgb, target)?,
+            };
+            Ok((into_image(rgb)?, None))
+        }
+        RasterColor::Rgb | RasterColor::Rgba | RasterColor::GrayAlpha => {
+            let rgb = source.decode(RasterColor::Rgb, target)?;
+            Ok((into_image(rgb)?, profile.cloned()))
+        }
     }
-    let rgb = conversion.apply(raster.data())?;
-    Ok((
-        Raster::new(raster.width(), raster.height(), RasterColor::Rgb, rgb),
-        None,
-    ))
+}
+
+/// Takes the pixels of a gray or RGB raster.
+fn into_image(raster: Raster) -> Result<DynamicImage> {
+    let (width, height, color) = (raster.width(), raster.height(), raster.color());
+    let samples = raster.into_data();
+    if color == RasterColor::Gray {
+        GrayImage::from_raw(width, height, samples).map(DynamicImage::from)
+    } else {
+        RgbImage::from_raw(width, height, samples).map(DynamicImage::from)
+    }
+    .context("Failed to build the buffer of a decoded JPEG")
 }
 
 /// Loads a JPEG, reduced during the decode as far as `target` allows.
@@ -53,10 +72,9 @@ pub(super) fn load_jpeg_source_image(
 
     let (width_in_memory, height_in_memory) = source.dimensions_in_memory(stored_target);
     let permit = entry.admit(width_in_memory, height_in_memory);
-    let (raster, color_profile) = decode_jpeg_as_rgb(source, stored_target)?;
-    let rgb = RgbImage::from_raw(raster.width(), raster.height(), raster.into_data())
-        .context("Failed to build RGB buffer for JPEG decode")?;
-    let mut image = DynamicImage::ImageRgb8(rgb);
+    let stored_profile = source.color_profile();
+    let (mut image, color_profile) =
+        decode_jpeg_pixels(source, stored_profile.as_ref(), stored_target)?;
     image.apply_orientation(orientation);
 
     let descriptor = SourceImageDescriptor {
@@ -65,6 +83,7 @@ pub(super) fn load_jpeg_source_image(
         width,
         height,
         color_profile,
+        stored_profile,
     };
     Ok((image, descriptor, permit))
 }

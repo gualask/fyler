@@ -13,7 +13,7 @@ use crate::modules::batch_compression::application::{
     BatchFailureReason, BatchFileResult, BatchFileStatus, BatchFileSystem, BatchSkipReason,
     PixelDimensions, SourceReadError,
 };
-use crate::shared::raster_compression::max_source_image_bytes;
+use crate::shared::raster_compression::{DecodeEntry, enter_image_decode, max_source_image_bytes};
 
 use super::planning::{SourceKind, WorkPlan};
 
@@ -35,22 +35,37 @@ pub(super) struct CompletedItem {
     pub(super) record: bool,
 }
 
+/// Reads a source and compresses it. The size of the source comes along.
+fn compress_source<F: BatchFileSystem>(
+    filesystem: &F,
+    plan: &WorkPlan,
+) -> Result<(u64, Produced), SourceReadError> {
+    let read =
+        || filesystem.read_limited(Path::new(&plan.source_path), max_source_bytes(plan.kind));
+    let size = |bytes: &[u8]| u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    match plan.kind {
+        SourceKind::Pdf => {
+            let bytes = read()?;
+            Ok((size(&bytes), process_pdf(plan, &bytes)))
+        }
+        SourceKind::Image { .. } => {
+            let entry = enter_image_decode();
+            let bytes = read()?;
+            Ok((size(&bytes), process_image(plan, &bytes, entry)))
+        }
+        SourceKind::Unsupported => unreachable!("unsupported inputs are resolved while planning"),
+    }
+}
+
 pub(super) fn process_one<F: BatchFileSystem>(filesystem: &F, plan: WorkPlan) -> CompletedItem {
-    let source_path = Path::new(&plan.source_path);
-    let source_bytes = match filesystem.read_limited(source_path, max_source_bytes(plan.kind)) {
-        Ok(bytes) => bytes,
+    let (original_bytes, produced) = match compress_source(filesystem, &plan) {
+        Ok(compressed) => compressed,
         Err(SourceReadError::TooLarge) => {
             return failed_item(&plan, None, BatchFailureReason::SourceTooLarge);
         }
         Err(SourceReadError::Unreadable) => {
             return failed_item(&plan, None, BatchFailureReason::SourceUnreadable);
         }
-    };
-    let original_bytes = u64::try_from(source_bytes.len()).unwrap_or(u64::MAX);
-    let produced = match plan.kind {
-        SourceKind::Pdf => process_pdf(&plan, &source_bytes),
-        SourceKind::Image { .. } => process_image(&plan, &source_bytes),
-        SourceKind::Unsupported => unreachable!("unsupported inputs are resolved while planning"),
     };
     let Produced::Output {
         bytes,
@@ -177,14 +192,15 @@ fn process_pdf(plan: &WorkPlan, source_bytes: &[u8]) -> Produced {
     }
 }
 
-fn process_image(plan: &WorkPlan, source_bytes: &[u8]) -> Produced {
-    match compress_standalone_image(StandaloneImageRequest {
+fn process_image(plan: &WorkPlan, source_bytes: &[u8], entry: DecodeEntry<'static>) -> Produced {
+    let request = StandaloneImageRequest {
         source_bytes,
         preset: plan.request_settings.preset,
         output_mode: plan.request_settings.image_output_mode,
         jpeg_quality: plan.request_settings.jpeg_quality,
         jpeg_background: plan.request_settings.jpeg_background,
-    }) {
+    };
+    match compress_standalone_image(entry, request) {
         StandaloneImageResult::Compressed(output) => Produced::Output {
             bytes: output.bytes,
             status: BatchFileStatus::Compressed,

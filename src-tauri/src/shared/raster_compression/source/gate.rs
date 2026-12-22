@@ -12,7 +12,8 @@ const BYTES_PER_PIXEL: u64 = 4;
 
 static IMAGE_DECODE_GATE: DecodeGate = DecodeGate::new();
 
-/// Waits for the turn to read a source image. Never call it while holding an entry or a permit.
+/// Waits for the turn to read a source image, before any of its bytes are read. Never call it while
+/// holding an entry or a permit.
 pub(crate) fn enter_image_decode() -> DecodeEntry<'static> {
     IMAGE_DECODE_GATE.enter()
 }
