@@ -13,7 +13,7 @@
     "bugs": {
         "url": "https://github.com/gualask/fyler/issues"
     },
-    "packageManager": "pnpm@12.29.0",
+    "packageManager": "pnpm@12.30.1",
     "type": "module",
     "scripts": {
         "format": "biome format --write .",
@@ -59,7 +59,7 @@
         "@vitejs/plugin-react": "^6.3.1",
         "knip": "^6.56.0",
         "tailwindcss": "^4.3.5",
-        "typescript": "~7.0.2",
+        "typescript": "~7.1.2",
         "vite": "^8.4.3",
         "vitest": "^5.1.2"
     }
